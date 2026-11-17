@@ -34,16 +34,15 @@ type ToolCallFunction struct {
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments"`
 }
+type ToolSpec struct {
+	Type     string       `json:"type"`
+	Function FunctionSpec `json:"function"`
+}
 
 type FunctionSpec struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Parameters  json.RawMessage `json:"parameters"`
-}
-
-type ToolSpec struct {
-	Type     string       `json:"type"`
-	Function FunctionSpec `json:"function"`
 }
 
 type Tool interface {
