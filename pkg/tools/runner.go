@@ -1,0 +1,384 @@
+package tools
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// Embed gVisor tar.zstd archive directly into the binary
+//
+//go:embed assets/gvisor.tar.zstd
+var embeddedGvisorTar []byte
+
+//go:embed assets/extensions.json
+var embeddedExtensions []byte
+
+type RunnerConfig struct {
+	Image     string   `json:"image"`
+	RunnerCmd []string `json:"runner_cmd"`
+}
+
+type fileExtensionSpecFull struct {
+	Extension string   `json:"extension"`
+	Image     string   `json:"image"`
+	RunnerCmd []string `json:"runner_cmd"`
+}
+
+type runnerMapFile struct {
+	Extensions []fileExtensionSpecFull `json:"extensions"`
+}
+
+// baseRunner contains common podman & gvisor execution state shared by both tools
+type baseRunner struct {
+	allowedRoot string
+	runners     map[string]RunnerConfig
+	images      map[string]struct{}
+}
+
+const (
+	runTimeout  = 30 * time.Second
+	pullTimeout = 10 * time.Minute
+	maxOutput   = 64 * 1024 // bytes kept per stream
+)
+
+var (
+	imageRe    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,254}$`)
+	gvisorOnce sync.Once
+	runscPath  string
+	gvisorErr  error
+)
+
+func newBaseRunner(allowedRoot string, extraImages ...string) baseRunner {
+	if abs, err := filepath.Abs(allowedRoot); err == nil {
+		allowedRoot = abs
+	}
+
+	runners := make(map[string]RunnerConfig)
+	images := make(map[string]struct{})
+
+	var wrapper runnerMapFile
+	if err := json.Unmarshal(embeddedExtensions, &wrapper); err == nil {
+		for _, spec := range wrapper.Extensions {
+			if spec.Image != "" {
+				runners[strings.ToLower(spec.Extension)] = RunnerConfig{
+					Image:     spec.Image,
+					RunnerCmd: spec.RunnerCmd,
+				}
+				images[spec.Image] = struct{}{}
+			}
+		}
+	}
+	for _, img := range extraImages {
+		if img != "" {
+			images[img] = struct{}{}
+		}
+	}
+
+	return baseRunner{
+		allowedRoot: allowedRoot,
+		runners:     runners,
+		images:      images,
+	}
+}
+
+// -----------------------------------------------------------------------------
+// Embedded gVisor Unpacking Engine
+// -----------------------------------------------------------------------------
+
+func ensureGvisorExtracted() (string, error) {
+	gvisorOnce.Do(func() {
+		cacheDir, err := os.UserCacheDir()
+		if err != nil {
+			cacheDir = filepath.Join(os.Getenv("HOME"), ".cache")
+		}
+		targetDir := filepath.Join(cacheDir, "mae", "gvisor")
+		targetRunsc := filepath.Join(targetDir, "runsc")
+
+		// Version hashing to avoid unnecessary extractions
+		hash := sha256.Sum256(embeddedGvisorTar)
+		versionTag := hex.EncodeToString(hash[:8])
+		versionFile := filepath.Join(targetDir, ".version")
+
+		if content, err := os.ReadFile(versionFile); err == nil && string(content) == versionTag {
+			runscPath = targetRunsc
+			return
+		}
+
+		_ = os.RemoveAll(targetDir)
+		if err := os.MkdirAll(targetDir, 0755); err != nil {
+			gvisorErr = fmt.Errorf("failed to create gvisor target dir: %w", err)
+			return
+		}
+
+		tarPath := filepath.Join(targetDir, "gvisor.tar.zstd")
+		if err := os.WriteFile(tarPath, embeddedGvisorTar, 0644); err != nil {
+			gvisorErr = fmt.Errorf("failed to write gvisor archive: %w", err)
+			return
+		}
+
+		// Decompress embedded tar.zstd archive with automatic fallback
+		cmd := exec.Command("tar", "--zstd", "-xf", tarPath, "-C", targetDir)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			// Fallback: pipe 'zstd -d -c' into 'tar -xf' if system tar lacks --zstd flag support
+			fallbackCmd := fmt.Sprintf("zstd -d -c %q | tar -xf - -C %q", tarPath, targetDir)
+			if fbOut, fbErr := exec.Command("sh", "-c", fallbackCmd).CombinedOutput(); fbErr != nil {
+				gvisorErr = fmt.Errorf("failed to unpack gvisor archive (tar error: %v [%s], fallback error: %v [%s])",
+					err, string(out), fbErr, string(fbOut))
+				return
+			}
+		}
+		_ = os.Remove(tarPath)
+
+		if err := os.Chmod(targetRunsc, 0755); err != nil {
+			gvisorErr = fmt.Errorf("failed to make runsc executable: %w", err)
+			return
+		}
+
+		_ = os.WriteFile(versionFile, []byte(versionTag), 0644)
+		runscPath = targetRunsc
+	})
+
+	return runscPath, gvisorErr
+}
+
+func selinuxEnforcing() bool {
+	b, err := os.ReadFile("/sys/fs/selinux/enforce")
+	return err == nil && strings.TrimSpace(string(b)) == "1"
+}
+
+func exitCodeIs(err error, code int) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && ee.ExitCode() == code
+}
+
+func killedBySignal(err error) (syscall.Signal, bool) {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return ws.Signal(), true
+		}
+	}
+	return 0, false
+}
+
+// Go's toolchain spawns many threads, so it needs a higher nproc than 128.
+func nprocFor(image string) int {
+	if strings.Contains(image, "golang") {
+		return 1024
+	}
+	return 128
+}
+
+func (b baseRunner) run(ctx context.Context, image string, mountWorkspace bool, stdin string, execCmd []string) (string, error) {
+	if err := b.checkImage(image); err != nil {
+		return "", err
+	}
+	if err := b.ensureImage(ctx, image); err != nil {
+		return "", err
+	}
+
+	runsc, err := ensureGvisorExtracted()
+	if err != nil {
+		return "", fmt.Errorf("gvisor setup failed: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, runTimeout+5*time.Second)
+	defer cancel()
+
+	name := containerName()
+	nproc := nprocFor(image)
+
+	cmdArgs := []string{
+		"--user", "--scope", "-q",
+		"-p", "MemoryMax=1G",
+		"-p", "MemorySwapMax=0",
+		"-p", "TasksMax=2048",
+		"-p", "CPUQuota=100%",
+		"podman",
+		"--runtime", runsc,
+		"--runtime-flag", "ignore-cgroups",
+		"run", "--rm",
+		"--name", name,
+		"--pull=never",
+		"--network=none",
+		"--ulimit", fmt.Sprintf("nproc=%d:%d", nproc, nproc),
+		"--read-only",
+		"--tmpfs=/tmp:rw,nosuid,nodev,size=128m",
+		"--env=HOME=/tmp",
+		"--env=GOCACHE=/tmp/gocache",
+		"--env=GOPATH=/tmp/gopath",
+		"--env=GOTOOLCHAIN=local",
+		"--cap-drop=ALL",
+		"--security-opt=no-new-privileges",
+		fmt.Sprintf("--timeout=%d", int(runTimeout.Seconds())),
+	}
+	if selinuxEnforcing() {
+		// gVisor rejects specs that carry an SELinux label.
+		cmdArgs = append(cmdArgs, "--security-opt=label=disable")
+	}
+	if mountWorkspace {
+		cmdArgs = append(cmdArgs,
+			"--userns=keep-id",
+			"-v", fmt.Sprintf("%s:/workspace:ro", b.allowedRoot),
+			"-w", "/workspace",
+		)
+	}
+	if stdin != "" {
+		cmdArgs = append(cmdArgs, "-i")
+	}
+	cmdArgs = append(cmdArgs, image)
+	cmdArgs = append(cmdArgs, execCmd...)
+
+	cmd := exec.CommandContext(ctx, "systemd-run", cmdArgs...)
+	cmd.WaitDelay = 5 * time.Second
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(strings.TrimSpace(stdin) + "\n")
+	}
+
+	stdout := &cappedBuffer{max: maxOutput}
+	stderr := &cappedBuffer{max: maxOutput}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+
+	start := time.Now()
+	err = cmd.Run()
+	if err != nil {
+		removeContainer(name)
+
+		// Our context expired, or podman's own --timeout fired (exits 255).
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) ||
+			(exitCodeIs(err, 255) && time.Since(start) >= runTimeout) {
+			return "", fmt.Errorf("execution timed out after %s\nstdout: %s\nstderr: %s",
+				runTimeout, stdout.String(), stderr.String())
+		}
+
+		// The scope's OOM kill takes down podman itself, so we see a signal, not an exit code.
+		if sig, ok := killedBySignal(err); ok {
+			return "", fmt.Errorf("killed by %s (most likely hit the 1GB memory cap)\nstdout: %s\nstderr: %s",
+				sig, stdout.String(), stderr.String())
+		}
+
+		return "", fmt.Errorf("execution failed: %w\nstdout: %s\nstderr: %s",
+			err, stdout.String(), stderr.String())
+	}
+
+	var sb strings.Builder
+	sb.WriteString("exit code: 0\n")
+	if s := stdout.String(); s != "" {
+		fmt.Fprintf(&sb, "stdout:\n%s\n", s)
+	}
+	if s := stderr.String(); s != "" {
+		fmt.Fprintf(&sb, "stderr:\n%s\n", s)
+	}
+	return sb.String(), nil
+}
+
+func (b baseRunner) checkImage(image string) error {
+	if !imageRe.MatchString(image) {
+		return fmt.Errorf("invalid image reference %q", image)
+	}
+	if _, ok := b.images[image]; !ok {
+		allowed := make([]string, 0, len(b.images))
+		for img := range b.images {
+			allowed = append(allowed, fmt.Sprintf("%q", img))
+		}
+		return fmt.Errorf("image %q is not in the approved image list. Approved images are: [%s]", image, strings.Join(allowed, ", "))
+	}
+	return nil
+}
+
+func (b baseRunner) ensureImage(ctx context.Context, image string) error {
+	if exec.CommandContext(ctx, "podman", "image", "exists", image).Run() == nil {
+		return nil
+	}
+	key := containerName()
+	report(ctx, StepEvent{Kind: "sandbox", Key: key, Name: image})
+
+	pctx, cancel := context.WithTimeout(ctx, pullTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(pctx, "podman", "pull", "--quiet", image).CombinedOutput()
+
+	ev := StepEvent{Kind: "sandbox", Key: key, Name: image, Done: true}
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if len(msg) > 500 {
+			msg = msg[:500]
+		}
+		ev.Err = fmt.Sprintf("%v: %s", err, msg)
+		report(ctx, ev)
+		return fmt.Errorf("pull image %q: %s", image, ev.Err)
+	}
+	report(ctx, ev)
+	return nil
+}
+
+func VerifyRootless(ctx context.Context) error {
+	if os.Geteuid() == 0 {
+		return errors.New("mae is running as root; run it as an unprivileged user")
+	}
+	out, err := exec.CommandContext(ctx, "podman", "info", "--format", "{{.Host.Security.Rootless}}").Output()
+	if err != nil {
+		return fmt.Errorf("podman info failed: %w", err)
+	}
+	if strings.TrimSpace(string(out)) != "true" {
+		return errors.New("podman is not running rootless")
+	}
+	return nil
+}
+
+func containerName() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return "mae-run-" + hex.EncodeToString(b)
+}
+
+func removeContainer(name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = exec.CommandContext(ctx, "podman", "rm", "-f", name).Run()
+}
+
+type cappedBuffer struct {
+	buf       bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	remaining := c.max - c.buf.Len()
+	switch {
+	case remaining <= 0:
+		if len(p) > 0 {
+			c.truncated = true
+		}
+	case len(p) > remaining:
+		c.buf.Write(p[:remaining])
+		c.truncated = true
+	default:
+		c.buf.Write(p)
+	}
+	return len(p), nil
+}
+
+func (c *cappedBuffer) String() string {
+	s := c.buf.String()
+	if c.truncated {
+		s += "\n[output truncated]"
+	}
+	return s
+}
