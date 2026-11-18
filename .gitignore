@@ -1,11 +1,17 @@
+# Secrets
 .env*
 
+# Build output
 bin/
-tmp
+
+# Logs and temp
 logs/
+tmp
 
-Makefile
-
-LICENSE
-
+# Large artifacts
 gvisor.tar.zstd
+
+# Local-only project files
+Makefile
+TODO.md
+LICENSE
