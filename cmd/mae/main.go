@@ -23,7 +23,7 @@ func main() {
 	}
 	defer cleanup()
 
-	logger.Info("application starting up", "version", config.Version)
+	logger.Info("mae starting up", "version", config.Version)
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)

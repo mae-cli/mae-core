@@ -1,0 +1,19 @@
+package manager
+
+import (
+	"context"
+
+	"github.com/mae-cli/mae-core/pkg/node"
+	"github.com/mae-cli/mae-core/pkg/task"
+)
+
+// What the CLI, TUI and HTTP API depend on for mae-core task execution
+type ManagerService interface {
+	SubmitTask(ctx context.Context, t *task.Spec) (ResultStream, error)
+	ListWorkers() []*node.NodeEntry
+
+	// MCP
+	MCPServers() []node.MCPServer
+	MCPConnected() map[string]bool
+	ReloadMCP(ctx context.Context, servers []node.MCPServer) (node.ReloadResult, error)
+}

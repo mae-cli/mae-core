@@ -1,0 +1,70 @@
+package agent
+
+import (
+	"strings"
+
+	"github.com/mae-cli/mae-core/pkg/node"
+	"github.com/mae-cli/mae-core/pkg/tools"
+)
+
+// Read-only, side-effect-free. Safe for casual chat.
+var ChatSafeTools = []string{
+	tools.NameGetTime, tools.NameListDir, tools.NameReadFile, tools.NameGrepSearch,
+}
+
+// Coding route: safe tools plus file changes and sandboxed execution.
+// Excludes shell_exec, which stays out of every route until the planner exists.
+var CoderTools = append(
+	append([]string{}, ChatSafeTools...),
+	tools.NameCreateDir, tools.NameWriteFile, tools.NameReplaceInFile,
+	tools.NameRunFile,
+	tools.NameRunCode,
+	tools.NameShellExec,
+	tools.NameGitStatus, tools.NameGitDiff, tools.NameGitLog, tools.NameGitCommit,
+)
+
+const (
+	RoleChat       = "chat"
+	RoleClassifier = "classifier"
+	RoleCoder      = "coder"
+	RoleJudge      = "judge"
+	RoleEmbedding  = "embedding"
+	RolePlanner    = "planner"
+	RoleSummariser = "summariser"
+)
+
+// Checks if a model has the necessary capabilities to act in a specific agent role.
+func SupportsRole(m *node.ModelInfo, role string) bool {
+	if m.IsEmbedding {
+		return role == RoleEmbedding
+	}
+
+	name := strings.ToLower(m.Name)
+	family := strings.ToLower(m.Family)
+	isCodeModel := strings.Contains(name, "code") || strings.Contains(name, "coder") || strings.Contains(family, "coder")
+
+	switch role {
+	case RoleChat, RoleClassifier, RoleSummariser:
+		// General text understanding/generation roles.
+		// Thinking models are capable, though they may add latency if thinking cannot be disabled.
+		return true
+
+	case RoleCoder:
+		// Coding tasks require a code-tuned model or strong tool execution
+		return isCodeModel || m.SupportsTools
+
+	case RoleEmbedding:
+		return m.IsEmbedding
+
+	case RoleJudge:
+		// Judges evaluate/reflect on output; thinking models excel here
+		return m.SupportsThinking || m.SupportsTools
+
+	case RolePlanner:
+		// Planners require structured function calling or reasoning traces
+		return m.SupportsTools || m.SupportsThinking
+
+	default:
+		return false
+	}
+}

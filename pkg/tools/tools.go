@@ -25,6 +25,21 @@ const (
 	NameGitCommit     = "git_commit"
 )
 
+type ToolScope int
+
+const (
+	ToolScopeUnspecified ToolScope = iota
+	ToolScopeAll
+	ToolScopeNone
+	ToolScopeScoped
+)
+
+type ToolInfo struct {
+	Name        string
+	Description string
+	Destructive bool
+}
+
 type ToolCall struct {
 	ID       string           `json:"id,omitempty"`
 	Function ToolCallFunction `json:"function"`
@@ -34,6 +49,7 @@ type ToolCallFunction struct {
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments"`
 }
+
 type ToolSpec struct {
 	Type     string       `json:"type"`
 	Function FunctionSpec `json:"function"`
