@@ -25,27 +25,27 @@ var (
 	// Badges
 	infoBadge = lipgloss.NewStyle().
 			Foreground(lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#38BDF8"}).
-			Width(7)
+			Width(8)
 
 	okBadge = lipgloss.NewStyle().
 		Foreground(lipgloss.AdaptiveColor{Light: "#16A34A", Dark: "#4ADE80"}).
 		Bold(true).
-		Width(7)
+		Width(8)
 
 	warnBadge = lipgloss.NewStyle().
 			Foreground(lipgloss.AdaptiveColor{Light: "#D97706", Dark: "#FBBF24"}).
 			Bold(true).
-			Width(7)
+			Width(8)
 
 	errBadge = lipgloss.NewStyle().
 			Foreground(lipgloss.AdaptiveColor{Light: "#DC2626", Dark: "#F87171"}).
 			Bold(true).
-			Width(7)
+			Width(8)
 
 	actionBadge = lipgloss.NewStyle().
 			Foreground(lipgloss.AdaptiveColor{Light: "#9333EA", Dark: "#C084FC"}).
 			Bold(true).
-			Width(7)
+			Width(8)
 
 	// Text Styles
 	dimText    = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#64748B", Dark: "#94A3B8"})
@@ -53,8 +53,18 @@ var (
 	okTextBold = okText.Bold(true)
 	warnText   = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FDE68A"})
 	errText    = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#FCA5A5"})
-	actionText = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#7E22CE", Dark: "#D8B4FE"})
 )
+
+// Add this to your logger package
+func Dim(format string, a ...any) string {
+	msg := fmt.Sprintf(format, a...)
+	return dimText.Render(msg)
+}
+
+// Returns the currently configured console output writer.
+func ConsoleOut() io.Writer {
+	return consoleOut
+}
 
 // -----------------------------------------------------------------------------
 // Stream Configuration & Options

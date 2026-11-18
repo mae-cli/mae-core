@@ -74,7 +74,7 @@ func (nvidiaProbe) Collect(ctx context.Context) ([]GpuInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseNvidiaSMI(out) // now returns []GpuInfo
+	return parseNvidiaSMI(out)
 }
 
 func parseNvidiaSMI(data []byte) ([]GpuInfo, error) {

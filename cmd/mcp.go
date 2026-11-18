@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"text/tabwriter"
@@ -50,10 +49,9 @@ func init() {
 				return err
 			}
 			if _, err := exec.LookPath(s.Command); err != nil {
-				logger.PrintStderrWarn("%q not found on PATH", s.Command)
+				logger.PrintWarn("%q not found on PATH", s.Command)
 			}
-			logger.PrintStderrOK("added %q (a running `mae run` picks it up automatically)", s.Name)
-			fmt.Fprintln(os.Stderr)
+			logger.PrintOK("added %q (a running `mae run` picks it up automatically)", s.Name)
 			return nil
 		},
 	}
@@ -73,8 +71,7 @@ func init() {
 			if _, err := node.RemoveMCPServer(dir, args[0]); err != nil {
 				return err
 			}
-			logger.PrintStderrOK("removed %q", args[0])
-			fmt.Fprintln(os.Stderr)
+			logger.PrintOK("removed %q", args[0])
 			return nil
 		},
 	}
@@ -94,20 +91,17 @@ func init() {
 				return err
 			}
 			if len(cfg.MCPServers) == 0 {
-				logger.PrintStderrInfo("no MCP servers configured")
-				fmt.Fprintln(os.Stderr)
+				logger.PrintInfo("no MCP servers configured")
 				return nil
 			}
-			w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+
+			// Use cmd.OutOrStdout() instead of hardcoded os.Stdout for testability
+			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
 			fmt.Fprintln(w, "NAME\tCOMMAND")
 			for _, s := range cfg.MCPServers {
 				fmt.Fprintf(w, "%s\t%s %s\n", s.Name, s.Command, strings.Join(s.Args, " "))
 			}
-			if err := w.Flush(); err != nil {
-				return err
-			}
-			fmt.Fprintln(os.Stderr)
-			return nil
+			return w.Flush()
 		},
 	}
 

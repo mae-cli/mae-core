@@ -92,12 +92,12 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 	isNewChat := convID == ""
 	if isNewChat {
 		convID = fmt.Sprintf("cli-%d", time.Now().UnixNano())
-		logger.PrintStderrInfo("Running task...")
+		logger.PrintInfo("Running task...")
 	} else {
 		if _, err := st.GetConversation(ctx, convID); err != nil {
 			return fmt.Errorf("no such conversation %q", convID)
 		}
-		logger.PrintStderrInfo("Continuing chat %s...", convID)
+		logger.PrintInfo("Continuing chat %s...", convID)
 	}
 	fmt.Fprintln(os.Stderr)
 
@@ -118,10 +118,10 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 					fmt.Fprintln(os.Stderr)
 					sawTokens = false
 				}
-				logger.PrintStderrInfo("Running %s...", c.Skill)
+				logger.PrintInfo("Calling %s...", c.Skill)
 			case task.ChunkToolResult:
 				logger.Info("tool result", "skill", c.Skill)
-				logger.PrintStderrOK("%s done", c.Skill)
+				logger.PrintOK("%s done", c.Skill)
 				fmt.Fprintln(os.Stderr)
 			}
 			return nil
@@ -134,7 +134,7 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 	fmt.Println()
 	fmt.Fprintln(os.Stderr)
 	if isNewChat {
-		logger.PrintStderrInfo("Conversation: %s (continue with --chat %s)", convID, convID)
+		logger.PrintInfo("Conversation: %s (continue with --chat %s)", convID, convID)
 		fmt.Fprintln(os.Stderr)
 	}
 
