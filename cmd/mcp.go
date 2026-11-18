@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/mae-cli/mae-core/pkg/config"
 	"github.com/mae-cli/mae-core/pkg/logger"
@@ -91,17 +90,20 @@ func init() {
 				return err
 			}
 			if len(cfg.MCPServers) == 0 {
-				logger.PrintInfo("no MCP servers configured")
+				logger.PrintStderrInfo("no MCP servers configured")
 				return nil
 			}
 
-			// Use cmd.OutOrStdout() instead of hardcoded os.Stdout for testability
-			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(w, "NAME\tCOMMAND")
+			rows := make([][]string, 0, len(cfg.MCPServers))
 			for _, s := range cfg.MCPServers {
-				fmt.Fprintf(w, "%s\t%s %s\n", s.Name, s.Command, strings.Join(s.Args, " "))
+				rows = append(rows, []string{
+					s.Name,
+					strings.TrimSpace(s.Command + " " + strings.Join(s.Args, " ")),
+				})
 			}
-			return w.Flush()
+			logger.PrintTable([]string{"NAME", "COMMAND"}, rows)
+			fmt.Fprintln(logger.ConsoleOut())
+			return nil
 		},
 	}
 

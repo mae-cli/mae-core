@@ -36,7 +36,7 @@ func (a *TerminalApprover) Approve(ctx context.Context, req ApprovalRequest) (De
 	}
 
 	// Ensure we start on a fresh line away from any streaming LLM text above
-	fmt.Fprint(logger.ConsoleOut(), "\n\n")
+	fmt.Fprintln(logger.ConsoleOut())
 
 	logger.PrintAction("Tool request: %s", req.ToolName)
 
@@ -52,10 +52,13 @@ func (a *TerminalApprover) Approve(ctx context.Context, req ApprovalRequest) (De
 				fmt.Fprintf(logger.ConsoleOut(), "      %s\n", line)
 			}
 		} else {
-			var rawJSON bytes.Buffer
-			if err := json.Indent(&rawJSON, []byte(req.Args), "", "  "); err == nil {
+			var buf bytes.Buffer
+			enc := json.NewEncoder(&buf)
+			enc.SetEscapeHTML(false)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(argsMap); err == nil {
 				fmt.Fprintln(logger.ConsoleOut(), "  args:")
-				for _, line := range strings.Split(strings.TrimSpace(rawJSON.String()), "\n") {
+				for line := range strings.SplitSeq(strings.TrimSpace(buf.String()), "\n") {
 					fmt.Fprintf(logger.ConsoleOut(), "      %s\n", line)
 				}
 			}
