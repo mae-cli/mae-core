@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"path"
 	"sync"
 )
@@ -9,15 +10,45 @@ import (
 type sessionKey struct{}
 
 type Session struct {
-	reg      *Registry
 	mu       sync.Mutex
+	reg      *Registry
 	patterns []string // exact names or globs: "read_file", "fs__*", "*"
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Context helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+func WithSession(ctx context.Context, s *Session) context.Context {
+	return context.WithValue(ctx, sessionKey{}, s)
+}
+
+func SessionFrom(ctx context.Context) *Session {
+	s, _ := ctx.Value(sessionKey{}).(*Session)
+	return s
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Session methods
+// ─────────────────────────────────────────────────────────────────────────────
 
 func (s *Session) Enable(names ...string) {
 	s.mu.Lock()
 	s.patterns = append(s.patterns, names...)
 	s.mu.Unlock()
+}
+
+// Search enables and returns the top matches (capped so a vague query can't flood context).
+func (s *Session) Search(query string, limit int) []Tool {
+	m := s.reg.Match(query)
+	if len(m) > limit {
+		m = m[:limit]
+	}
+	for _, t := range m {
+		// Dynamically unlock the relevant MCP tools on demand
+		s.Enable(t.Name())
+	}
+	return m
 }
 
 func (s *Session) Allows(name string) bool {
@@ -31,6 +62,14 @@ func (s *Session) Allows(name string) bool {
 	return false
 }
 
+// Get returns the tool only if it exists in the pool AND this run may use it.
+func (s *Session) Get(name string) (Tool, bool) {
+	if !s.Allows(name) {
+		return nil, false
+	}
+	return s.reg.Get(name)
+}
+
 func (s *Session) Specs() []ToolSpec {
 	var specs []ToolSpec
 	for _, t := range s.reg.All() { // sorted, takes only the registry lock
@@ -41,31 +80,16 @@ func (s *Session) Specs() []ToolSpec {
 	return specs
 }
 
-// Search enables and returns the top matches (capped so a vague query can't flood context).
-func (s *Session) Search(query string, limit int) []Tool {
-	m := s.reg.Match(query)
-	if len(m) > limit {
-		m = m[:limit]
-	}
-	for _, t := range m {
-		s.Enable(t.Name())
-	}
-	return m
-}
+// ─────────────────────────────────────────────────────────────────────────────
+// Internal helpers
+// ─────────────────────────────────────────────────────────────────────────────
 
-func WithSession(ctx context.Context, s *Session) context.Context {
-	return context.WithValue(ctx, sessionKey{}, s)
-}
-
-func SessionFrom(ctx context.Context) *Session {
-	s, _ := ctx.Value(sessionKey{}).(*Session)
-	return s
-}
-
-// Get returns the tool only if it exists in the pool AND this run may use it.
-func (s *Session) Get(name string) (Tool, bool) {
-	if !s.Allows(name) {
-		return nil, false
+func specOf(t Tool) ToolSpec {
+	schema := t.Schema()
+	if len(schema) == 0 || string(schema) == "null" {
+		schema = json.RawMessage(`{"type":"object","properties":{}}`)
 	}
-	return s.reg.Get(name)
+	return ToolSpec{Type: "function", Function: FunctionSpec{
+		Name: t.Name(), Description: t.Description(), Parameters: schema,
+	}}
 }

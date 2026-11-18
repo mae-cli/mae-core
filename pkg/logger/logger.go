@@ -13,10 +13,16 @@ import (
 	"github.com/muesli/termenv"
 )
 
-var (
-	// Default console output
-	consoleOut io.Writer = os.Stdout
+// -----------------------------------------------------------------------------
+// Package Variables & Styles
+// -----------------------------------------------------------------------------
 
+var (
+	// Default console outputs
+	consoleOut io.Writer = os.Stdout
+	consoleErr io.Writer = os.Stderr
+
+	// Badges
 	infoBadge = lipgloss.NewStyle().
 			Foreground(lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#38BDF8"}).
 			Width(7)
@@ -36,12 +42,23 @@ var (
 			Bold(true).
 			Width(7)
 
+	actionBadge = lipgloss.NewStyle().
+			Foreground(lipgloss.AdaptiveColor{Light: "#9333EA", Dark: "#C084FC"}).
+			Bold(true).
+			Width(7)
+
+	// Text Styles
 	dimText    = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#64748B", Dark: "#94A3B8"})
 	okText     = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#4ADE80"})
 	okTextBold = okText.Bold(true)
 	warnText   = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FDE68A"})
 	errText    = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#FCA5A5"})
+	actionText = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#7E22CE", Dark: "#D8B4FE"})
 )
+
+// -----------------------------------------------------------------------------
+// Stream Configuration & Options
+// -----------------------------------------------------------------------------
 
 // Disables ANSI color output globally (call from Cobra PersistentPreRunE).
 func SetNoColor(disable bool) {
@@ -50,12 +67,23 @@ func SetNoColor(disable bool) {
 	}
 }
 
-// Allows redirecting CLI status output (e.g., cmd.OutOrStdout()).
+// Allows redirecting standard output (e.g., cmd.OutOrStdout()).
 func SetConsoleOutput(w io.Writer) {
 	if w != nil {
 		consoleOut = w
 	}
 }
+
+// Allows redirecting error/diagnostic output (e.g., cmd.ErrOrStderr()).
+func SetConsoleError(w io.Writer) {
+	if w != nil {
+		consoleErr = w
+	}
+}
+
+// -----------------------------------------------------------------------------
+// Logger Lifecycle
+// -----------------------------------------------------------------------------
 
 // Opens (or creates) mae.log and configures slog + stdlib log.
 func InitLogger() (func(), error) {
@@ -104,14 +132,18 @@ func Discard() {
 	log.SetOutput(io.Discard)
 }
 
-// --- Background File-Only Structured Logging ---
+// -----------------------------------------------------------------------------
+// Background File-Only Structured Logging
+// -----------------------------------------------------------------------------
 
 func Info(msg string, args ...any)  { slog.Info(msg, args...) }
 func Warn(msg string, args ...any)  { slog.Warn(msg, args...) }
 func Error(msg string, args ...any) { slog.Error(msg, args...) }
 func Debug(msg string, args ...any) { slog.Debug(msg, args...) }
 
-// --- User-Facing Colored CLI Output (also writes to mae.log) ---
+// -----------------------------------------------------------------------------
+// User-Facing Colored CLI Output (Stdout / ConsoleOut)
+// -----------------------------------------------------------------------------
 
 func PrintInfo(format string, a ...any) {
 	msg := fmt.Sprintf(format, a...)
@@ -137,26 +169,36 @@ func PrintWarn(format string, a ...any) {
 	fmt.Fprintf(consoleOut, "  %s %s\n", warnBadge.Render("[WARN]"), warnText.Render(msg))
 }
 
+func PrintAction(format string, a ...any) {
+	msg := fmt.Sprintf(format, a...)
+	slog.Info(msg, "type", "approval_prompt")
+	fmt.Fprintf(consoleOut, "  %s %s\n", actionBadge.Render("[ACTION]"), dimText.Render(msg))
+}
+
+// -----------------------------------------------------------------------------
+// User-Facing Colored CLI Output (Stderr / ConsoleErr)
+// -----------------------------------------------------------------------------
+
 func PrintError(format string, a ...any) {
 	msg := fmt.Sprintf(format, a...)
 	slog.Error(msg)
-	fmt.Fprintf(consoleOut, "  %s %s\n", errBadge.Render("[ERR]"), errText.Render(msg))
+	fmt.Fprintf(consoleErr, "  %s %s\n", errBadge.Render("[ERR]"), errText.Render(msg))
 }
 
 func PrintStderrInfo(format string, a ...any) {
 	msg := fmt.Sprintf(format, a...)
 	slog.Info(msg)
-	fmt.Fprintf(os.Stderr, "  %s %s\n", infoBadge.Render("[INFO]"), dimText.Render(msg))
+	fmt.Fprintf(consoleErr, "  %s %s\n", infoBadge.Render("[INFO]"), dimText.Render(msg))
 }
 
 func PrintStderrOK(format string, a ...any) {
 	msg := fmt.Sprintf(format, a...)
 	slog.Info(msg, "status", "ok")
-	fmt.Fprintf(os.Stderr, "  %s %s\n", okBadge.Render("[OK]"), okText.Render(msg))
+	fmt.Fprintf(consoleErr, "  %s %s\n", okBadge.Render("[OK]"), okText.Render(msg))
 }
 
 func PrintStderrWarn(format string, a ...any) {
 	msg := fmt.Sprintf(format, a...)
 	slog.Warn(msg)
-	fmt.Fprintf(os.Stderr, "  %s %s\n", warnBadge.Render("[WARN]"), warnText.Render(msg))
+	fmt.Fprintf(consoleErr, "  %s %s\n", warnBadge.Render("[WARN]"), warnText.Render(msg))
 }

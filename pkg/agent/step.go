@@ -6,10 +6,10 @@ const (
 )
 
 const (
+	StepAnswer          = "answer"
 	StepAnswerStart     = "answer_start"
 	StepApprovalRequest = "approval_request"
 	StepPrompt          = "prompt"
-	StepReply           = "reply"
 	StepRetract         = "retract"
 	StepSandbox         = "sandbox"
 	StepThinking        = "thinking"

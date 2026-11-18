@@ -2,8 +2,9 @@ package models
 
 import "time"
 
-// Represents a master model record in SQLite
+// Represents a master LLM record in SQLite
 type Model struct {
+	// TODO: change from ModelID -> ID
 	ModelID          string `json:"model_id"`
 	Family           string `json:"family"`
 	Category         string `json:"category"`
