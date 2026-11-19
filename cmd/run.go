@@ -15,7 +15,6 @@ import (
 	"github.com/mae-cli/mae-core/pkg/node"
 	"github.com/mae-cli/mae-core/pkg/store"
 	"github.com/mae-cli/mae-core/pkg/task"
-	"github.com/mae-cli/mae-core/pkg/telegram"
 
 	"github.com/spf13/cobra"
 )
@@ -70,8 +69,8 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 
 	registry := task.NewTaskRegistry()
 	approvers := task.NewApproverRegistry()
-	notifier := telegram.NewNotifier("", "") // no remote approvals from the CLI
-	mgr := manager.New(0, nodeCfg, st, registry, approvers, notifier, manager.Options{})
+
+	mgr := manager.New(0, nodeCfg, st, registry, approvers, manager.Options{})
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- mgr.Start(ctx) }()
