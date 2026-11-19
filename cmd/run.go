@@ -15,8 +15,12 @@ import (
 	"github.com/mae-cli/mae-core/pkg/node"
 	"github.com/mae-cli/mae-core/pkg/store"
 	"github.com/mae-cli/mae-core/pkg/task"
-
 	"github.com/spf13/cobra"
+)
+
+var (
+	flagVerbose bool
+	flagChatID  string
 )
 
 var runCmd = &cobra.Command{
@@ -27,24 +31,30 @@ var runCmd = &cobra.Command{
 }
 
 func init() {
-	runCmd.Flags().BoolP("verbose", "v", false, "print logs to stderr")
-	runCmd.Flags().String("chat", "", "continue an existing conversation by ID")
+	runCmd.Flags().BoolVarP(&flagVerbose, "verbose", "v", false, "print logs to stderr")
+	runCmd.Flags().StringVar(&flagChatID, "chat", "", "continue an existing conversation by ID")
 
 	rootCmd.AddCommand(runCmd)
 }
 
 func runPrompt(cmd *cobra.Command, args []string) error {
+	// Prevent Cobra from printing usage text on runtime errors.
 	cmd.SilenceUsage = true
-	ctx := cmd.Context()
-	prompt := strings.Join(args, " ")
 
+	// Create a cancellable context so background workers (like the manager)
+	// shut down cleanly before deferred resources (like the DB) are closed.
+	ctx, cancel := context.WithCancel(cmd.Context())
+	defer cancel()
+
+	// -------------------------------------------------------------------------
+	// Configuration & Logging
+	// -------------------------------------------------------------------------
 	appCfg, err := config.InitConfig()
 	if err != nil {
-		return err
+		return fmt.Errorf("init config: %w", err)
 	}
 
-	verbose, _ := cmd.Flags().GetBool("verbose")
-	if !verbose {
+	if !flagVerbose {
 		cleanup, err := logger.InitLogger()
 		if err != nil {
 			logger.Discard()
@@ -55,62 +65,84 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 
 	nodeCfg, err := node.LoadNodeConfig(appCfg.MaeDir)
 	if err != nil {
-		return err
+		return fmt.Errorf("load node config: %w", err)
 	}
+
+	// -------------------------------------------------------------------------
+	// Database & Conversation Validation
+	// -------------------------------------------------------------------------
 	db, err := store.OpenDB(appCfg.DBPath)
 	if err != nil {
-		return err
+		return fmt.Errorf("open database: %w", err)
 	}
 	defer db.Close()
+
 	st := store.NewStore(db)
 	if err := st.InitSchema(ctx); err != nil {
-		return err
+		return fmt.Errorf("init schema: %w", err)
 	}
 
+	convID := flagChatID
+	isNewChat := convID == ""
+	if isNewChat {
+		convID = fmt.Sprintf("cli-%d", time.Now().UnixNano())
+	} else if _, err := st.GetConversation(ctx, convID); err != nil {
+		return fmt.Errorf("no such conversation %q: %w", convID, err)
+	}
+
+	// -------------------------------------------------------------------------
+	// Task Manager Initialization
+	// -------------------------------------------------------------------------
 	registry := task.NewTaskRegistry()
 	approvers := task.NewApproverRegistry()
-
 	mgr := manager.New(0, nodeCfg, st, registry, approvers, manager.Options{})
 
 	errCh := make(chan error, 1)
-	go func() { errCh <- mgr.Start(ctx) }()
+	go func() {
+		errCh <- mgr.Start(ctx)
+	}()
+
 	select {
 	case <-mgr.Ready():
+		// Manager is ready to accept tasks.
 	case err := <-errCh:
 		return fmt.Errorf("manager failed to start: %w", err)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 
-	var ap agent.Approver = agent.DenyApprover{}
+	// -------------------------------------------------------------------------
+	// Approver & Chat Execution
+	// -------------------------------------------------------------------------
+	// Default to denying tool executions when running non-interactively (e.g., piped).
+	var approver agent.Approver = agent.DenyApprover{}
 	if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
-		ap = agent.NewTerminalApprover(os.Stdin, os.Stderr)
+		approver = agent.NewTerminalApprover(os.Stdin, os.Stderr)
 	}
 
-	convID, _ := cmd.Flags().GetString("chat")
-	isNewChat := convID == ""
 	if isNewChat {
-		convID = fmt.Sprintf("cli-%d", time.Now().UnixNano())
 		logger.PrintInfo("Running task...")
 	} else {
-		if _, err := st.GetConversation(ctx, convID); err != nil {
-			return fmt.Errorf("no such conversation %q", convID)
-		}
 		logger.PrintInfo("Continuing chat %s...", convID)
 	}
 	fmt.Fprintln(os.Stderr)
 
-	svc := &chat.Service{Mgr: mgr, Store: st, Registry: registry, Approvers: approvers}
 	sawTokens := false
-	res := svc.Run(ctx, chat.Request{
+	req := chat.Request{
 		TaskID:         fmt.Sprintf("cli-%d", time.Now().UnixNano()),
-		ConversationID: convID, Prompt: prompt, Approver: ap,
-	}, chat.Hooks{
+		ConversationID: convID,
+		Prompt:         strings.Join(args, " "),
+		Approver:       approver,
+	}
+
+	hooks := chat.Hooks{
 		OnChunk: func(c *task.Chunk) error {
 			switch c.Type {
 			case task.ChunkToken:
 				sawTokens = true
-				fmt.Print(c.Content) // Keep raw tokens on stdout for clean piping
+				// Keep raw tokens on stdout so output can be piped cleanly.
+				fmt.Print(c.Content)
+
 			case task.ChunkToolCall:
 				logger.Info("tool call", "skill", c.Skill)
 				if sawTokens {
@@ -118,6 +150,7 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 					sawTokens = false
 				}
 				logger.PrintInfo("Calling %s...", c.Skill)
+
 			case task.ChunkToolResult:
 				logger.Info("tool result", "skill", c.Skill)
 				logger.PrintOK("%s done", c.Skill)
@@ -125,13 +158,26 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 			}
 			return nil
 		},
-	})
+	}
 
+	chatSvc := &chat.Service{
+		Mgr:       mgr,
+		Store:     st,
+		Registry:  registry,
+		Approvers: approvers,
+	}
+	res := chatSvc.Run(ctx, req, hooks)
+
+	// -------------------------------------------------------------------------
+	// Final Output & Exit Status
+	// -------------------------------------------------------------------------
+	// If the model returned a full answer without streaming tokens, print it now.
 	if !sawTokens && res.Answer != "" {
 		fmt.Print(res.Answer)
 	}
 	fmt.Println()
 	fmt.Fprintln(os.Stderr)
+
 	if isNewChat {
 		logger.PrintInfo("Conversation: %s (continue with --chat %s)", convID, convID)
 		fmt.Fprintln(os.Stderr)
@@ -143,6 +189,9 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 	case task.StatusCancelled:
 		return context.Canceled
 	default:
-		return res.Err
+		if res.Err != nil {
+			return res.Err
+		}
+		return fmt.Errorf("task ended with unexpected status: %v", res.Status)
 	}
 }

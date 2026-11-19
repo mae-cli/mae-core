@@ -3,6 +3,8 @@ package manager
 import (
 	"context"
 
+	"github.com/mae-cli/mae-core/pkg/config"
+	"github.com/mae-cli/mae-core/pkg/mcp"
 	"github.com/mae-cli/mae-core/pkg/node"
 	"github.com/mae-cli/mae-core/pkg/task"
 )
@@ -13,7 +15,7 @@ type ManagerService interface {
 	ListWorkers() []*node.NodeEntry
 
 	// MCP
-	MCPServers() []node.MCPServer
+	MCPServers() []config.MCPServer
 	MCPConnected() map[string]bool
-	ReloadMCP(ctx context.Context, servers []node.MCPServer) (node.ReloadResult, error)
+	ReloadMCP(ctx context.Context, servers []config.MCPServer) (mcp.ReloadResult, error)
 }

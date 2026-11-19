@@ -7,10 +7,7 @@ import (
 	"os"
 )
 
-type Secrets struct {
-	TelegramKey    string `json:"telegram_api_key"`
-	TelegramChatID string `json:"telegram_chat_id"`
-}
+type Secrets struct{}
 
 func loadSecrets(path string) (Secrets, error) {
 	data, err := os.ReadFile(path)

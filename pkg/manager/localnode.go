@@ -11,7 +11,7 @@ import (
 type NodeSet interface {
 	SetSelf(info *node.NodeSnapshot)
 	ListWorkers() []*node.NodeEntry
-	PickWorkerForStep(req task.StepRequirements) task.PlacementResult
+	PickWorkerForStep(req task.StepRequirements) placement.Result
 }
 
 type localNode struct {
@@ -47,12 +47,12 @@ func (n *localNode) ListWorkers() []*node.NodeEntry {
 	return []*node.NodeEntry{n.self.Clone()}
 }
 
-func (n *localNode) PickWorkerForStep(req task.StepRequirements) task.PlacementResult {
+func (n *localNode) PickWorkerForStep(req task.StepRequirements) placement.Result {
 	n.mu.RLock()
 	self := n.self
 	n.mu.RUnlock()
 	if self == nil {
-		return task.PlacementResult{Reason: task.NoNodesOnline}
+		return placement.Result{Reason: placement.NoNodesOnline}
 	}
 	load := n.registry.CountByNode()
 	return placement.Pick([]*node.NodeEntry{self}, req, load)

@@ -29,7 +29,7 @@ func init() {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s := node.MCPServer{Name: args[0], Command: args[1], Args: args[2:]}
+			s := config.MCPServer{Name: args[0], Command: args[1], Args: args[2:]}
 			if len(envs) > 0 {
 				s.Env = map[string]string{}
 				for _, e := range envs {

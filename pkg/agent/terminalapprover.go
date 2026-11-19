@@ -13,18 +13,80 @@ import (
 	"github.com/mae-cli/mae-core/pkg/logger"
 )
 
-// Asks for approval via a terminal. It fails closed on EOF, error or cancel.
+// Asks for approval via a terminal and, optionally, a remote channel.
+// First answer wins. It fails closed on EOF, error or cancel.
 type TerminalApprover struct {
-	mu  sync.Mutex
-	in  *bufio.Reader
+	mu  sync.Mutex // serialises prompts
 	out io.Writer
 
-	// tools approved for the session
+	// One long-lived stdin reader feeds this channel, so an abandoned prompt
+	// (remote answered first) can't swallow the next typed line.
+	lines chan string
+
+	// tools approved for the session (terminal "always" only)
 	always map[string]bool
+
+	pmu     sync.Mutex // guards pending only; never held while prompting
+	pending map[string]chan Decision
 }
 
 func NewTerminalApprover(in io.Reader, out io.Writer) *TerminalApprover {
-	return &TerminalApprover{in: bufio.NewReader(in), out: out, always: map[string]bool{}}
+	a := &TerminalApprover{
+		out:     out,
+		lines:   make(chan string, 16),
+		always:  map[string]bool{},
+		pending: map[string]chan Decision{},
+	}
+	go func() {
+		r := bufio.NewReader(in)
+		for {
+			l, err := r.ReadString('\n')
+			if l != "" {
+				a.lines <- l
+			}
+			if err != nil {
+				close(a.lines)
+				return
+			}
+		}
+	}()
+	return a
+}
+
+// Resolve delivers a remote decision for a pending request. It returns false
+// for unknown, expired or already-resolved tokens, so replays do nothing.
+// Remote answers can only approve once or reject: never "always".
+func (a *TerminalApprover) Resolve(token, decision string) bool {
+	a.pmu.Lock()
+	ch, ok := a.pending[token]
+	if ok {
+		delete(a.pending, token) // single-use
+	}
+	a.pmu.Unlock()
+	if !ok {
+		return false
+	}
+	d := Rejected
+	if decision == "approved" {
+		d = Approved
+	}
+	ch <- d // buffered(1), never blocks
+	return true
+}
+
+// Drops anything typed while no prompt was active, so a stray "y" can't
+// answer a later request.
+func (a *TerminalApprover) drainStdin() {
+	for {
+		select {
+		case _, ok := <-a.lines:
+			if !ok {
+				return
+			}
+		default:
+			return
+		}
+	}
 }
 
 func (a *TerminalApprover) Approve(ctx context.Context, req ApprovalRequest) (Decision, error) {
@@ -34,6 +96,8 @@ func (a *TerminalApprover) Approve(ctx context.Context, req ApprovalRequest) (De
 	if a.always[req.ToolName] {
 		return Approved, nil
 	}
+
+	a.drainStdin()
 
 	// Ensure we start on a fresh line away from any streaming LLM text above
 	fmt.Fprintln(logger.ConsoleOut())
@@ -68,30 +132,19 @@ func (a *TerminalApprover) Approve(ctx context.Context, req ApprovalRequest) (De
 	}
 
 	// Prompt user
-	fmt.Fprint(logger.ConsoleOut(), "  Allow? [y]es / [n]o / [a]lways this session: ")
-
-	type reply struct {
-		line string
-		err  error
-	}
-	ch := make(chan reply, 1)
-	go func() {
-		l, err := a.in.ReadString('\n')
-		ch <- reply{l, err}
-	}()
+	fmt.Fprint(logger.ConsoleOut(), "\n  Allow? [y]es / [n]o / [a]lways this session: ")
 
 	select {
 	case <-ctx.Done():
 		fmt.Fprintln(logger.ConsoleOut())
 		return Rejected, ctx.Err()
-	case r := <-ch:
-		// Print a newline after user input so subsequent logs don't collide
-		fmt.Fprintln(logger.ConsoleOut())
 
-		if r.err != nil && strings.TrimSpace(r.line) == "" {
-			return Rejected, r.err
+	case l, ok := <-a.lines:
+		fmt.Fprintln(logger.ConsoleOut())
+		if !ok {
+			return Rejected, io.EOF
 		}
-		switch strings.ToLower(strings.TrimSpace(r.line)) {
+		switch strings.ToLower(strings.TrimSpace(l)) {
 		case "y", "yes":
 			return Approved, nil
 		case "a", "always":
