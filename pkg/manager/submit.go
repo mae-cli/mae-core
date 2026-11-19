@@ -28,6 +28,6 @@ func (m *Manager) SubmitTask(ctx context.Context, t *task.Spec) (ResultStream, e
 	return pipe, nil
 }
 
-func (m *Manager) ListWorkers() []*node.NodeEntry {
+func (m *Manager) ListWorkers() []*node.Node {
 	return m.nodes.ListWorkers()
 }

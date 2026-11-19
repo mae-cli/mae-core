@@ -29,5 +29,5 @@ type Submitter interface {
 }
 
 type NodeLister interface {
-	Nodes(ctx context.Context) []*node.NodeSnapshot // core: just the local node
+	Nodes(ctx context.Context) []*node.Snapshot // core: just the local node
 }

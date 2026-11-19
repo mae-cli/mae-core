@@ -5,14 +5,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/mae-cli/mae-core/pkg/config"
 )
 
 const ManagerNodeID = "__manager__"
 
 type NodeConfig struct {
-	AllowedRoot string      `json:"allowed_root"`
-	Port        int         `json:"port"`
-	MCPServers  []MCPServer `json:"mcp_servers,omitempty"`
+	AllowedRoot string                 `json:"allowed_root"`
+	Port        int                    `json:"port"`
+	MCPServers  []config.MCPServerSpec `json:"mcp_servers,omitempty"`
 }
 
 func defaultNodeConfig(maeDir string) NodeConfig {

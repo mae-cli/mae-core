@@ -11,7 +11,7 @@ import (
 type namedSession struct {
 	name      string
 	session   *mcp.ClientSession
-	cfg       config.MCPServerConfig
+	cfg       config.MCPServerRuntime
 	overrides map[string]bool
 }
 
@@ -23,7 +23,7 @@ type ReloadResult struct {
 	Failed    map[string]string `json:"failed"`
 }
 
-func ValidateMCPServers(servers []config.MCPServer) error {
+func ValidateMCPServers(servers []config.MCPServerSpec) error {
 	seen := map[string]bool{}
 	for i, s := range servers {
 		name := strings.TrimSpace(s.Name)
@@ -45,11 +45,10 @@ func ValidateMCPServers(servers []config.MCPServer) error {
 }
 
 // Converts persisted config into runtime config.
-// Use on both manager and worker so `Destructive` is never dropped.
-func FromNodeConfig(in []config.MCPServer) []config.MCPServerConfig {
-	out := make([]config.MCPServerConfig, len(in))
+func FromConfig(in []config.MCPServerSpec) []config.MCPServerRuntime {
+	out := make([]config.MCPServerRuntime, len(in))
 	for i, s := range in {
-		out[i] = config.MCPServerConfig{Name: s.Name, Command: s.Command, Args: s.Args, Env: s.Env, Destructive: s.Destructive}
+		out[i] = config.MCPServerRuntime{Name: s.Name, Command: s.Command, Args: s.Args, Env: s.Env, Destructive: s.Destructive}
 	}
 	return out
 }

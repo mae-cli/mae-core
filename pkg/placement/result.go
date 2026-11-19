@@ -4,7 +4,7 @@ import "github.com/mae-cli/mae-core/pkg/node"
 
 // Outcome of matching a StepRequirements against the cluster.
 type Result struct {
-	Node      *node.NodeEntry
+	Node      *node.Node
 	ModelName string
 	Reason    status
 }

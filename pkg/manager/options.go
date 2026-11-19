@@ -11,7 +11,7 @@ import (
 type RecvStream = recvStream
 
 // Starts a task on a remote node and returns its result stream.
-type RemoteOpener func(ctx context.Context, target *node.NodeEntry, t *task.Spec) (recvStream, error)
+type RemoteOpener func(ctx context.Context, target *node.Node, t *task.Spec) (recvStream, error)
 
 // The extension hooks. The zero value is plain mae-core:
 // one local node, no remote dispatch, no listener.

@@ -2,6 +2,7 @@ package ollama
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -51,6 +52,7 @@ type chatRequest struct {
 	Stream    bool             `json:"stream"`
 	Think     bool             `json:"think"`
 	Options   *chatOptions     `json:"options,omitempty"`
+	Format    json.RawMessage  `json:"format,omitempty"` // JSON schema; empty means unconstrained
 	KeepAlive any              `json:"keep_alive,omitempty"`
 }
 

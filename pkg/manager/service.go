@@ -12,10 +12,10 @@ import (
 // What the CLI, TUI and HTTP API depend on for mae-core task execution
 type ManagerService interface {
 	SubmitTask(ctx context.Context, t *task.Spec) (ResultStream, error)
-	ListWorkers() []*node.NodeEntry
+	ListWorkers() []*node.Node
 
 	// MCP
-	MCPServers() []config.MCPServer
+	MCPServers() []config.MCPServerSpec
 	MCPConnected() map[string]bool
-	ReloadMCP(ctx context.Context, servers []config.MCPServer) (mcp.ReloadResult, error)
+	ReloadMCP(ctx context.Context, servers []config.MCPServerSpec) (mcp.ReloadResult, error)
 }

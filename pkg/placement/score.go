@@ -38,7 +38,7 @@ func (s placementScore) betterThan(o placementScore) bool {
 }
 
 func scoreWorker(
-	info *node.NodeSnapshot,
+	info *node.Snapshot,
 	model *node.ModelInfo,
 	req task.StepRequirements,
 	activeTasks int,

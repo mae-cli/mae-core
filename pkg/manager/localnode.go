@@ -9,14 +9,14 @@ import (
 )
 
 type NodeSet interface {
-	SetSelf(info *node.NodeSnapshot)
-	ListWorkers() []*node.NodeEntry
+	SetSelf(info *node.Snapshot)
+	ListWorkers() []*node.Node
 	PickWorkerForStep(req task.StepRequirements) placement.Result
 }
 
 type localNode struct {
 	mu       sync.RWMutex
-	self     *node.NodeEntry // replaced, never mutated in place
+	self     *node.Node // replaced, never mutated in place
 	registry *task.TaskRegistry
 }
 
@@ -24,11 +24,11 @@ func newLocalNode(registry *task.TaskRegistry) *localNode {
 	return &localNode{registry: registry}
 }
 
-func (n *localNode) SetSelf(info *node.NodeSnapshot) {
+func (n *localNode) SetSelf(info *node.Snapshot) {
 	if info == nil {
 		return
 	}
-	entry := &node.NodeEntry{
+	entry := &node.Node{
 		ID:       node.ManagerNodeID,
 		Snapshot: info,
 	}
@@ -38,13 +38,13 @@ func (n *localNode) SetSelf(info *node.NodeSnapshot) {
 	n.mu.Unlock()
 }
 
-func (n *localNode) ListWorkers() []*node.NodeEntry {
+func (n *localNode) ListWorkers() []*node.Node {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	if n.self == nil {
 		return nil
 	}
-	return []*node.NodeEntry{n.self.Clone()}
+	return []*node.Node{n.self.Clone()}
 }
 
 func (n *localNode) PickWorkerForStep(req task.StepRequirements) placement.Result {
@@ -55,7 +55,7 @@ func (n *localNode) PickWorkerForStep(req task.StepRequirements) placement.Resul
 		return placement.Result{Reason: placement.NoNodesOnline}
 	}
 	load := n.registry.CountByNode()
-	return placement.Pick([]*node.NodeEntry{self}, req, load)
+	return placement.Pick([]*node.Node{self}, req, load)
 }
 
 var _ NodeSet = (*localNode)(nil)

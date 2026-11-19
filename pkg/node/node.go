@@ -2,7 +2,44 @@ package node
 
 import (
 	"net"
+
+	"github.com/mae-cli/mae-core/pkg/tools"
 )
+
+type Node struct {
+	ID       string
+	Address  string
+	Snapshot *Snapshot
+}
+
+func (e *Node) Clone() *Node {
+	if e == nil {
+		return nil
+	}
+	c := *e
+	if e.Snapshot != nil {
+		s := *e.Snapshot
+		s.Gpus = append([]GpuInfo(nil), e.Snapshot.Gpus...)
+		s.ToolNames = append([]string(nil), e.Snapshot.ToolNames...)
+		s.Tools = append([]tools.ToolInfo(nil), e.Snapshot.Tools...)
+		s.LoadedModels = cloneModels(e.Snapshot.LoadedModels)
+		s.AvailableModels = cloneModels(e.Snapshot.AvailableModels)
+		c.Snapshot = &s
+	}
+	return &c
+}
+
+func cloneModels(in []*ModelInfo) []*ModelInfo {
+	out := make([]*ModelInfo, len(in))
+	for i, m := range in {
+		if m != nil {
+			cp := *m
+			cp.Capabilities = append([]string(nil), m.Capabilities...)
+			out[i] = &cp
+		}
+	}
+	return out
+}
 
 // Returns the non-loopback local IP address of the node.
 func GetLocalIP() string {

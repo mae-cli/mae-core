@@ -1,0 +1,311 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+	"unicode/utf8"
+
+	"github.com/mae-cli/mae-core/pkg/ollama"
+	"github.com/mae-cli/mae-core/pkg/tools"
+)
+
+const (
+	maxToolResult   = 4000
+	toolCallTimeout = 2 * time.Minute
+)
+
+var errStreamClosed = errors.New("stream closed, aborting task")
+var errUserRejected = errors.New("user rejected this action")
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Agent: type, constructor, setters
+// ─────────────────────────────────────────────────────────────────────────────
+
+type Agent struct {
+	// LLM configuration
+	ollamaClient *ollama.Client
+	modelName    string
+	systemMsg    ollama.ChatMessage
+
+	// Capabilities & execution
+	tools *tools.Registry
+
+	// Approval state
+	approver       Approver
+	alwaysApproved map[string]bool
+
+	// Runtime settings
+	stream bool
+	think  bool
+	format json.RawMessage
+}
+
+func New(ollamaClient *ollama.Client, modelName string, role string, toolRegistry *tools.Registry, approver Approver) *Agent {
+	return &Agent{
+		ollamaClient:   ollamaClient,
+		modelName:      modelName,
+		systemMsg:      ollama.ChatMessage{Role: "system", Content: BuildSystemPrompt(role)},
+		tools:          toolRegistry,
+		approver:       approver,
+		alwaysApproved: make(map[string]bool),
+	}
+}
+
+// Setters
+func (a *Agent) SetThink(v bool)             { a.think = v }
+func (a *Agent) SetStream(v bool)            { a.stream = v }
+func (a *Agent) SetFormat(f json.RawMessage) { a.format = f }
+func (a *Agent) SetExtraSystem(s string) {
+	if s != "" {
+		a.systemMsg.Content += "\n\n" + s
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Run loop
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Executes a goal loop using an isolated, clean message history.
+func (a *Agent) Run(ctx context.Context, history []ollama.ChatMessage, goal string, allowedTools []string, onStep func(Step) bool) (string, []ollama.ChatMessage, error) {
+	// Per-run tool session: what this run may see and call. Nothing global is mutated.
+	sess := a.tools.NewSession(allowedTools...)
+	ctx = tools.WithSession(ctx, sess)
+	ctx = tools.WithStepReporter(ctx, func(se tools.StepEvent) {
+		onStep(Step{Type: StepSandbox, Kind: se.Kind, Key: se.Key, Name: se.Name, Done: se.Done, Err: se.Err})
+	})
+
+	msgs := a.prepareMessages(history, goal)
+	progress := newProgressTracker(maxStuckIterations)
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", msgs, err
+		}
+
+		msg, err := a.streamTurn(ctx, sess, msgs, onStep)
+		if err != nil {
+			return "", msgs, err
+		}
+
+		// No tool calls: this is the final answer.
+		if len(msg.ToolCalls) == 0 {
+			msgs = append(msgs, ollama.ChatMessage{Role: "assistant", Content: msg.Content})
+			onStep(Step{Type: StepAnswer, Content: msg.Content})
+			return msg.Content, msgs, nil
+		}
+
+		msgs = append(msgs, ollama.ChatMessage{Role: "assistant", ToolCalls: msg.ToolCalls})
+		toolMsgs, progressed, err := a.runToolCalls(ctx, sess, msg.ToolCalls, progress, onStep)
+		msgs = append(msgs, toolMsgs...) // keep partial results even on abort
+		if err != nil {
+			return "", msgs, err
+		}
+
+		if err := progress.endTurn(progressed); err != nil {
+			return "", msgs, err
+		}
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Run helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Copies history (never mutating the caller's backing array),
+// ensures a system message leads, and appends the goal unless it's already last.
+func (a *Agent) prepareMessages(history []ollama.ChatMessage, goal string) []ollama.ChatMessage {
+	msgs := make([]ollama.ChatMessage, len(history))
+	copy(msgs, history)
+
+	if len(msgs) == 0 || msgs[0].Role != "system" {
+		msgs = append([]ollama.ChatMessage{a.systemMsg}, msgs...)
+	}
+
+	// Avoid double-sending current user prompt
+	last := len(msgs) - 1
+	if last < 0 || msgs[last].Role != "user" || msgs[last].Content != goal {
+		msgs = append(msgs, ollama.ChatMessage{Role: "user", Content: goal})
+	}
+	return msgs
+}
+
+// Performs a single LLM call, forwarding thinking/answer/token
+// events to onStep. If onStep returns false the stream is cancelled and
+// errStreamClosed is returned.
+func (a *Agent) streamTurn(ctx context.Context, sess *tools.Session, msgs []ollama.ChatMessage, onStep func(Step) bool) (ollama.ChatMessage, error) {
+	// Recomputed every turn so tools enabled by find_tools (or changed by an
+	// MCP reconnect) show up on the next call.
+	specs := sess.Specs()
+	logOfferedTools(specs)
+
+	llmCtx, cancelLLM := context.WithCancel(ctx)
+	defer cancelLLM()
+
+	var streamed, aborted, firstContent = false, false, true
+	abort := func() {
+		aborted = true
+		cancelLLM()
+	}
+
+	h := ollama.StreamHandler{
+		OnThinking: func(d string) {
+			if !onStep(Step{Type: StepThinking, Content: d}) {
+				abort()
+			}
+		},
+		OnContent: func(d string) {
+			if firstContent {
+				firstContent = false
+				if !onStep(Step{Type: StepAnswerStart}) {
+					abort()
+					return
+				}
+			}
+			if a.stream {
+				streamed = true
+				if !onStep(Step{Type: StepToken, Content: d}) {
+					abort()
+				}
+			}
+		},
+	}
+
+	msg, err := a.ollamaClient.ChatStream(llmCtx, a.modelName, msgs, specs, nil, a.think, a.format, h)
+	if err != nil {
+		switch {
+		case aborted:
+			return msg, errStreamClosed
+		case ctx.Err() != nil:
+			return msg, ctx.Err()
+		default:
+			return msg, fmt.Errorf("llm call failed: %w", err)
+		}
+	}
+
+	// This turn ends in tool calls, so whatever was streamed was narration.
+	if len(msg.ToolCalls) > 0 && streamed {
+		onStep(Step{Type: StepRetract})
+	}
+	return msg, nil
+}
+
+// Executes each call in order, reporting steps and building the
+// tool-role messages. It returns whatever messages were produced so far even
+// when it errors, and whether any call produced a result not seen before.
+func (a *Agent) runToolCalls(ctx context.Context, sess *tools.Session, calls []tools.ToolCall, progress *progressTracker, onStep func(Step) bool) ([]ollama.ChatMessage, bool, error) {
+	out := make([]ollama.ChatMessage, 0, len(calls))
+	progressed := false
+
+	for _, call := range calls {
+		name := call.Function.Name
+
+		result, err := a.executeTool(ctx, sess, call, onStep)
+		if errors.Is(err, errStreamClosed) || errors.Is(err, errUserRejected) {
+			return out, progressed, err
+		}
+		if err != nil {
+			result = "error: " + err.Error()
+		}
+		result = truncate(result)
+
+		result, fresh := progress.observe(name, call.Function.Arguments, result)
+		progressed = progressed || fresh
+
+		if !onStep(Step{Type: StepToolResult, Skill: name, Content: result}) {
+			return out, progressed, errStreamClosed
+		}
+
+		out = append(out, ollama.ChatMessage{Role: "tool", Content: result, Name: name})
+	}
+	return out, progressed, nil
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tool execution & approval policy
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Validates policy and dispatches tool execution.
+func (a *Agent) executeTool(ctx context.Context, sess *tools.Session, call tools.ToolCall, onStep func(Step) bool) (string, error) {
+	toolName := call.Function.Name
+	toolArgs := call.Function.Arguments
+
+	tool, ok := sess.Get(toolName)
+	if !ok {
+		return "", fmt.Errorf("unknown tool %q", toolName)
+	}
+
+	// If it requires approval, gate it FIRST (blocks here until user types 'y')
+	if tool.Destructive() {
+		if err := a.requireApproval(ctx, toolName, toolArgs); err != nil {
+			return "", err
+		}
+	}
+
+	// NOW announce that the tool is running (fires onStep AFTER approval is secured)
+	if !onStep(Step{Type: StepToolCall, Skill: toolName, Content: string(toolArgs)}) {
+		return "", errStreamClosed
+	}
+
+	// Execute with timeout
+	execCtx, cancel := context.WithTimeout(ctx, toolCallTimeout)
+	defer cancel()
+	return tool.Execute(execCtx, toolArgs)
+}
+
+// Gates a destructive tool behind the approver. It returns nil
+// if the call may proceed.
+func (a *Agent) requireApproval(ctx context.Context, toolName string, toolArgs json.RawMessage) error {
+	if a.approver == nil {
+		return fmt.Errorf("cannot execute destructive tool %q: no approver available on this node", toolName)
+	}
+	if a.alwaysApproved[toolName] {
+		return nil
+	}
+
+	// Approval waits on a human, so it uses the run's ctx with no tool timeout.
+	// Args are passed raw; each approver formats them for its own UI.
+	decision, err := a.approver.Approve(ctx, ApprovalRequest{
+		ToolName: toolName,
+		Args:     string(toolArgs),
+	})
+	if err != nil {
+		return fmt.Errorf("approval request failed: %w", err)
+	}
+
+	switch decision {
+	case Rejected:
+		return errUserRejected
+	case ApprovedAlways:
+		a.alwaysApproved[toolName] = true
+	}
+	return nil
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Utilities
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Caps tool output so a large MCP/file payload can't blow out the
+// context. It cuts on a rune boundary so multi-byte characters aren't split.
+func truncate(s string) string {
+	if len(s) <= maxToolResult {
+		return s
+	}
+	n := maxToolResult
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + fmt.Sprintf("\n…[truncated %d bytes]", len(s)-n)
+}
+
+func logOfferedTools(specs []tools.ToolSpec) {
+	names := make([]string, 0, len(specs))
+	for _, s := range specs {
+		names = append(names, s.Function.Name)
+	}
+	log.Printf("agent: offering %d tools: %v", len(names), names)
+}
