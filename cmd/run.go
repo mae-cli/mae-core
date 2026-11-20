@@ -24,10 +24,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
+type turnOpts struct {
+	showWait bool // "thinking..." indicator (terminal only)
+	verbose  bool // show tool arguments and longer error text
+}
+
 const cliChatPrefix = "cli-"
 
 var (
 	flagVerbose     bool
+	flagDebug       bool
 	flagChatID      string
 	flagContinue    bool
 	flagInteractive bool
@@ -46,7 +52,8 @@ var runCmd = &cobra.Command{
 }
 
 func init() {
-	runCmd.Flags().BoolVarP(&flagVerbose, "verbose", "v", false, "print logs to stderr")
+	runCmd.Flags().BoolVarP(&flagVerbose, "verbose", "v", false, "show tool arguments and fuller error details")
+	runCmd.Flags().BoolVar(&flagDebug, "debug", false, "print internal logs to stderr")
 	runCmd.Flags().StringVar(&flagChatID, "chat", "", "continue a conversation by ID (a unique prefix is enough)")
 	runCmd.Flags().BoolVarP(&flagContinue, "continue", "c", false, "continue the most recent conversation")
 	runCmd.Flags().BoolVarP(&flagInteractive, "interactive", "i", false, "stay open for follow-up messages (/exit or Ctrl-D to quit)")
@@ -75,7 +82,7 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("init config: %w", err)
 	}
 
-	if !flagVerbose {
+	if !flagDebug {
 		cleanup, err := logger.InitLogger()
 		if err != nil {
 			logger.Discard()
@@ -129,10 +136,12 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 	// -------------------------------------------------------------------------
 	// Default to denying tool executions when running non-interactively (e.g., piped).
 	stdinIsTTY := false
+	stdinReader := bufio.NewReader(os.Stdin)
+	var approver agent.Approver = agent.DenyApprover{}
 	if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
 		stdinIsTTY = true
+		approver = agent.NewTerminalApprover(stdinReader, logger.ConsoleOut())
 	}
-	var approver agent.Approver = agent.DenyApprover{}
 
 	// -------------------------------------------------------------------------
 	// Conversation selection
@@ -188,10 +197,10 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 	prompt := strings.Join(args, " ")
 
 	if flagInteractive {
-		return interactiveLoop(ctx, chatSvc, convID, prompt, approver, stdinIsTTY)
+		return interactiveLoop(ctx, chatSvc, convID, prompt, approver, stdinIsTTY, stdinReader)
 	}
 
-	err = runTurn(ctx, chatSvc, convID, prompt, approver, false)
+	err = runTurn(ctx, chatSvc, convID, prompt, approver, turnOpts{verbose: flagVerbose})
 	if isNewChat {
 		logger.PrintInfo("Conversation: %s (continue with -c or --chat %s)", convID, convID)
 		fmt.Fprintln(os.Stderr)
@@ -203,20 +212,25 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 // Tokens go to stdout so output can be piped cleanly; progress goes to stderr.
 // If showWait is true, a "thinking..." line is shown on stderr until the first
 // output arrives.
-func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap agent.Approver, showWait bool) error {
+func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap agent.Approver, opts turnOpts) error {
+	start := time.Now()
+
 	waiting := false
 	clearWait := func() {
 		if waiting {
-			fmt.Fprint(os.Stderr, "\r\033[K") // back to line start, erase the line
+			fmt.Fprint(os.Stderr, "\r\033[K")
 			waiting = false
 		}
 	}
-	if showWait {
+	if opts.showWait {
 		fmt.Fprint(os.Stderr, "  thinking...")
 		waiting = true
 	}
 
 	sawTokens := false
+	toolCalls, toolFailures := 0, 0
+	var callStart time.Time
+
 	req := chat.Request{
 		TaskID:         fmt.Sprintf("cli-%d", time.Now().UnixNano()),
 		ConversationID: convID,
@@ -226,7 +240,7 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 
 	hooks := chat.Hooks{
 		OnChunk: func(c *task.Chunk) error {
-			clearWait() // the first chunk of any kind replaces the indicator
+			clearWait()
 
 			switch c.Type {
 			case task.ChunkToken:
@@ -239,11 +253,30 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 					fmt.Fprintln(os.Stderr)
 					sawTokens = false
 				}
-				logger.PrintInfo("Calling %s...", c.Skill)
+				toolCalls++
+				callStart = time.Now()
+				if opts.verbose && c.Content != "" {
+					logger.PrintInfo("Calling %s %s", c.Skill, oneLine(c.Content, 120))
+				} else {
+					logger.PrintInfo("Calling %s...", c.Skill)
+				}
 
 			case task.ChunkToolResult:
 				logger.Info("tool result", "skill", c.Skill)
-				logger.PrintOK("%s done", c.Skill)
+				var took time.Duration
+				if !callStart.IsZero() {
+					took = time.Since(callStart).Round(10 * time.Millisecond)
+				}
+				if reason, failed := agent.ParseToolError(c.Content); failed {
+					toolFailures++
+					limit := 120
+					if opts.verbose {
+						limit = 400
+					}
+					logger.PrintErr("loading %s failed: %s", c.Model, oneLine(reason, limit))
+				} else {
+					logger.PrintOK("%s done%s", c.Skill, tookSuffix(took))
+				}
 				fmt.Fprintln(os.Stderr)
 			}
 			return nil
@@ -251,13 +284,34 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 	}
 
 	res := svc.Run(ctx, req, hooks)
-	clearWait() // covers turns that fail, are cancelled, or finish without streaming
+	clearWait()
 
 	// If the model returned a full answer without streaming tokens, print it now.
 	if !sawTokens && res.Answer != "" {
 		fmt.Print(res.Answer)
 	}
 	fmt.Println()
+
+	// System-level honesty check, independent of what the model says.
+	switch {
+	case toolCalls > 0 && toolFailures == toolCalls:
+		subject := "the tool call"
+		if toolCalls > 1 {
+			subject = fmt.Sprintf("all %d tool calls", toolCalls)
+		}
+		logger.PrintWarn("%s failed; the answer above may not be based on tool results\n", subject)
+	case toolFailures > 0:
+		logger.PrintWarn("%d of %s failed\n", toolFailures, plural(toolCalls, "tool call"))
+	}
+
+	if res.Status == task.StatusCompleted && res.Model != "" && flagVerbose {
+		parts := []string{res.Model + onNode(res.NodeID)}
+		parts = append(parts, time.Since(start).Round(100*time.Millisecond).String())
+		if toolCalls > 0 {
+			parts = append(parts, plural(toolCalls, "tool call"))
+		}
+		logger.PrintInfo("%s", strings.Join(parts, " · "))
+	}
 	fmt.Fprintln(os.Stderr)
 
 	switch res.Status {
@@ -273,13 +327,35 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 	}
 }
 
+// Formats " on <node>", calling the local node "local".
+func onNode(id string) string {
+	switch id {
+	case "":
+		return ""
+	case "__manager__":
+		return " on local"
+	default:
+		return " on " + id
+	}
+}
+
+// Collapses whitespace and truncates to max runes, for compact status lines.
+func oneLine(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) > max {
+		return string(r[:max-1]) + "…"
+	}
+	return s
+}
+
 // Keeps the process alive and runs each line the user types as
 // a new turn in the same conversation. If first is non-empty it is sent before
 // the first prompt appears.
 //
 // Exit with /exit, /quit or Ctrl-D. Ctrl-C during a reply cancels that turn
 // (the chat service discards it from history) and returns to the prompt.
-func interactiveLoop(ctx context.Context, svc *chat.Service, convID, first string, ap agent.Approver, tty bool) error {
+func interactiveLoop(ctx context.Context, svc *chat.Service, convID, first string, ap agent.Approver, tty bool, stdinReader *bufio.Reader) error {
 	sent := 0
 	defer func() {
 		// The conversation row is only created on the first message, so only
@@ -297,7 +373,7 @@ func interactiveLoop(ctx context.Context, svc *chat.Service, convID, first strin
 		turnCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
 		defer stop()
 
-		err := runTurn(turnCtx, svc, convID, p, ap, tty)
+		err := runTurn(turnCtx, svc, convID, p, ap, turnOpts{showWait: tty, verbose: flagVerbose})
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -400,4 +476,20 @@ func resolveChatID(ctx context.Context, st *store.Store, arg string) (string, er
 		}
 	}
 	return "", fmt.Errorf("no such conversation %q", arg)
+}
+
+// Formats a count with its noun: "1 tool call", "3 tool calls".
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// Formats " (1.2s)" for a duration, or "" when it rounds to nothing.
+func tookSuffix(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	return " (" + d.String() + ")"
 }
