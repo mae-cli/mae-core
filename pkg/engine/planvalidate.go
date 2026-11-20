@@ -1,14 +1,16 @@
-package task
+package engine
 
 import (
 	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/mae-cli/mae-core/pkg/tools"
 )
 
 // One step as the planner writes it.
-type PlanStepSpec struct {
+type planStepSpec struct {
 	ID        string   `json:"id"`
 	Goal      string   `json:"goal"`
 	Role      string   `json:"role"`
@@ -17,12 +19,12 @@ type PlanStepSpec struct {
 }
 
 type planSpec struct {
-	Steps []PlanStepSpec `json:"steps"`
+	Steps []planStepSpec `json:"steps"`
 }
 
 // What the planner is allowed to use. Passed in so it can
 // come from config and the real tool registry, not hardcoded here.
-type PlanLimits struct {
+type planLimits struct {
 	MaxSteps int
 	Roles    map[string]bool // e.g. chat, coder
 	Tools    map[string]bool // real tool names; "*" is never allowed
@@ -31,7 +33,7 @@ type PlanLimits struct {
 // Extracts, validates and orders the planner's output.
 // Errors list every problem found, so they can go straight back to the
 // model as retry feedback.
-func ParsePlan(raw string, lim PlanLimits) ([]PlanStepSpec, error) {
+func parsePlan(raw string, lim planLimits) ([]planStepSpec, error) {
 	start := strings.Index(raw, "{")
 	if start == -1 {
 		return nil, fmt.Errorf("no JSON object found in output")
@@ -57,7 +59,7 @@ func ParsePlan(raw string, lim PlanLimits) ([]PlanStepSpec, error) {
 		s.ID = strings.TrimSpace(s.ID)
 		s.Goal = strings.TrimSpace(s.Goal)
 		s.Role = strings.ToLower(strings.TrimSpace(s.Role))
-		s.Tools = cleanTools(s.Tools)
+		s.Tools = tools.CleanTools(s.Tools)
 
 		label := fmt.Sprintf("step %d", i+1)
 		if s.ID != "" {
@@ -116,13 +118,13 @@ func ParsePlan(raw string, lim PlanLimits) ([]PlanStepSpec, error) {
 
 // Returns steps in dependency order, or an error naming the
 // steps stuck in a cycle.
-func orderSteps(steps []PlanStepSpec) ([]PlanStepSpec, error) {
+func orderSteps(steps []planStepSpec) ([]planStepSpec, error) {
 	done := make(map[string]bool, len(steps))
-	out := make([]PlanStepSpec, 0, len(steps))
+	out := make([]planStepSpec, 0, len(steps))
 	remaining := steps
 
 	for len(remaining) > 0 {
-		var next []PlanStepSpec
+		var next []planStepSpec
 		for _, s := range remaining {
 			ready := true
 			for _, d := range s.DependsOn {
@@ -152,7 +154,7 @@ func orderSteps(steps []PlanStepSpec) ([]PlanStepSpec, error) {
 
 // The user message sent to the planner. The real roles
 // and tools are injected here so the model can't invent names.
-func BuildPlannerRequest(goal string, lim PlanLimits, prevErr string) string {
+func buildPlannerRequest(goal string, lim planLimits, prevErr string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Request:\n%s\n\n", goal)
 	fmt.Fprintf(&b, "Roles: %s\n", strings.Join(sortedKeys(lim.Roles), ", "))

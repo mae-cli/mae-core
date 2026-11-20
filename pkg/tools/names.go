@@ -32,3 +32,22 @@ func MCPServers(names []string) []string {
 	}
 	return out
 }
+
+// Trims, dedupes, and resolves "*" mixed with named tools
+// (SpecsFor only treats "*" as a wildcard when it is the sole entry).
+func CleanTools(in []string) []string {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, t := range in {
+		t = strings.TrimSpace(t)
+		if t == "" || seen[t] {
+			continue
+		}
+		if t == "*" {
+			return []string{"*"}
+		}
+		seen[t] = true
+		out = append(out, t)
+	}
+	return out
+}
