@@ -15,6 +15,10 @@ type Session struct {
 	patterns []string // exact names or globs: "read_file", "fs__*", "*"
 }
 
+func (r *Registry) NewSession(allowed ...string) *Session {
+	return &Session{reg: r, patterns: append([]string(nil), allowed...)}
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Context helpers
 // ─────────────────────────────────────────────────────────────────────────────
@@ -34,15 +38,30 @@ func SessionFrom(ctx context.Context) *Session {
 
 func (s *Session) Enable(names ...string) {
 	s.mu.Lock()
-	s.patterns = append(s.patterns, names...)
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+
+	seen := make(map[string]struct{}, len(s.patterns))
+	for _, p := range s.patterns {
+		seen[p] = struct{}{}
+	}
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; !ok {
+			s.patterns = append(s.patterns, name)
+			seen[name] = struct{}{}
+		}
+	}
 }
 
 // Search enables and returns the top matches (capped so a vague query can't flood context).
 func (s *Session) Search(query string, limit int) []Tool {
 	m := s.reg.Match(query)
-	if len(m) > limit {
+	if limit > 0 && len(m) > limit {
 		m = m[:limit]
+	} else if limit == 0 {
+		return nil
 	}
 	for _, t := range m {
 		// Dynamically unlock the relevant MCP tools on demand

@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"encoding/json"
 	"sort"
 	"strings"
 	"sync"
@@ -20,9 +19,9 @@ func NewRegistry(ts ...Tool) *Registry {
 	return r
 }
 
-func (r *Registry) NewSession(allowed ...string) *Session {
-	return &Session{reg: r, patterns: append([]string(nil), allowed...)}
-}
+// -----------------------------------------------------------------------------
+// Create
+// -----------------------------------------------------------------------------
 
 func (r *Registry) Register(t Tool) {
 	if t == nil {
@@ -33,6 +32,10 @@ func (r *Registry) Register(t Tool) {
 	r.allTools[t.Name()] = t
 }
 
+// -----------------------------------------------------------------------------
+// Read
+// -----------------------------------------------------------------------------
+
 func (r *Registry) Get(name string) (Tool, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -40,17 +43,7 @@ func (r *Registry) Get(name string) (Tool, bool) {
 	return t, ok
 }
 
-func specOf(t Tool) ToolSpec {
-	schema := t.Schema()
-	if len(schema) == 0 || string(schema) == "null" {
-		schema = json.RawMessage(`{"type":"object","properties":{}}`)
-	}
-	return ToolSpec{Type: "function", Function: FunctionSpec{
-		Name: t.Name(), Description: t.Description(), Parameters: schema,
-	}}
-}
-
-// All returns tools sorted by name, so prompts are deterministic.
+// Returns tools sorted by name, so prompts are deterministic.
 func (r *Registry) All() []Tool {
 	r.mu.RLock()
 	out := make([]Tool, 0, len(r.allTools))
@@ -71,23 +64,39 @@ func (r *Registry) Names() []string {
 	return names
 }
 
-// Match is read-only: no activation.
+// Ranks tools against a free-text query. Only MCP tools (server__name)
+// are searchable: built-ins are granted per role, and find_tools must not be
+// a way around that (e.g. a chat run unlocking shell_exec).
 func (r *Registry) Match(query string) []Tool {
-	q := strings.ToLower(query)
-	var out []Tool
+	var pool []Tool
 	for _, t := range r.All() {
-		if t.Name() == NameFindTools {
+		if t.Name() == NameFindTools || !strings.Contains(t.Name(), "__") {
 			continue
 		}
-		if strings.Contains(strings.ToLower(t.Name()), q) ||
-			strings.Contains(strings.ToLower(t.Description()), q) {
+		pool = append(pool, t)
+	}
+	if out := rank(query, pool); len(out) > 0 {
+		return out
+	}
+	// Fallback: plain substring match, so exact names still work.
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return nil
+	}
+	var out []Tool
+	for _, t := range pool {
+		if strings.Contains(strings.ToLower(t.Name()), q) {
 			out = append(out, t)
 		}
 	}
 	return out
 }
 
-// Unregister drops every tool with the prefix, e.g. "fs__" on MCP reconnect.
+// -----------------------------------------------------------------------------
+// Delete
+// -----------------------------------------------------------------------------
+
+// Drops every tool with the prefix, e.g. "fs__" on MCP reconnect.
 func (r *Registry) Unregister(prefix string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
