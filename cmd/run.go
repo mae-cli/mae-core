@@ -2,6 +2,9 @@ package cmd
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -82,14 +85,6 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("init schema: %w", err)
 	}
 
-	convID := flagChatID
-	isNewChat := convID == ""
-	if isNewChat {
-		convID = fmt.Sprintf("cli-%d", time.Now().UnixNano())
-	} else if _, err := st.GetConversation(ctx, convID); err != nil {
-		return fmt.Errorf("no such conversation %q: %w", convID, err)
-	}
-
 	// -------------------------------------------------------------------------
 	// Task Manager Initialization
 	// -------------------------------------------------------------------------
@@ -118,6 +113,20 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 	var approver agent.Approver = agent.DenyApprover{}
 	if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
 		approver = agent.NewTerminalApprover(os.Stdin, os.Stderr)
+	}
+
+	convID := flagChatID
+	isNewChat := convID == ""
+	if isNewChat {
+		convID, err = newConversationID(ctx, st)
+		if err != nil {
+			return err
+		}
+	} else {
+		convID, err = resolveChatID(ctx, st, convID)
+		if err != nil {
+			return err
+		}
 	}
 
 	if isNewChat {
@@ -194,4 +203,60 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 		}
 		return fmt.Errorf("task ended with unexpected status: %v", res.Status)
 	}
+}
+
+// newConversationID returns a short ID like "cli-06fe63" that isn't used by
+// any active or soft-deleted conversation.
+func newConversationID(ctx context.Context, st *store.Store) (string, error) {
+	for i := 0; i < 10; i++ {
+		var b [3]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return "", fmt.Errorf("generate conversation id: %w", err)
+		}
+		id := "cli-" + hex.EncodeToString(b[:])
+		taken, err := st.ConversationIDTaken(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		if !taken {
+			return id, nil
+		}
+	}
+	return "", errors.New("could not generate a unique conversation ID")
+}
+
+// resolveChatID accepts a full ID or a unique prefix, with or without "cli-".
+func resolveChatID(ctx context.Context, st *store.Store, arg string) (string, error) {
+	convs, err := st.ListConversations(ctx)
+	if err != nil {
+		return "", fmt.Errorf("list conversations: %w", err)
+	}
+
+	candidates := []string{arg}
+	if !strings.HasPrefix(arg, "cli-") {
+		candidates = append(candidates, "cli-"+arg)
+	}
+
+	for _, p := range candidates {
+		var matches []string
+		for _, c := range convs {
+			if c.ID == p {
+				return c.ID, nil // exact match always wins
+			}
+			if strings.HasPrefix(c.ID, p) {
+				matches = append(matches, c.ID)
+			}
+		}
+		switch {
+		case len(matches) == 1:
+			return matches[0], nil
+		case len(matches) > 1:
+			if len(matches) > 5 {
+				matches = append(matches[:5], "...")
+			}
+			return "", fmt.Errorf("%q matches several conversations (%s); use more characters",
+				arg, strings.Join(matches, ", "))
+		}
+	}
+	return "", fmt.Errorf("no such conversation %q", arg)
 }
