@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/mae-cli/mae-core/pkg/config"
+	"github.com/mae-cli/mae-core/pkg/dispatch"
+	"github.com/mae-cli/mae-core/pkg/engine"
 	"github.com/mae-cli/mae-core/pkg/node"
 	"github.com/mae-cli/mae-core/pkg/ollama"
 	"github.com/mae-cli/mae-core/pkg/runner"
@@ -18,10 +20,10 @@ import (
 
 type Manager struct {
 	cfg            node.NodeConfig
-	nodes          NodeSet // core: *localNode. Cluster build swaps in the ClusterState adapter.
+	nodes          dispatch.NodeSet // core: *localNode. Cluster build swaps in the ClusterState adapter.
 	runner         runner.Runner
 	ollamaClient   *ollama.Client
-	srv            *engine // becomes *engine after the rename
+	srv            *engine.Engine // becomes *engine after the rename
 	store          *store.Store
 	registry       *task.TaskRegistry
 	approvers      *task.ApproverRegistry
@@ -30,7 +32,7 @@ type Manager struct {
 	port           uint16
 	lastModelsHash string
 	cachedModels   []*node.ModelInfo // static model list; only touched by Start, then heartbeatLoop
-	remoteOpen     RemoteOpener
+	remoteOpen     dispatch.RemoteOpener
 
 	mcpMu       sync.Mutex
 	mcpReloadMu sync.Mutex
@@ -55,7 +57,7 @@ func New(
 ) *Manager {
 	nodes := opts.Nodes
 	if nodes == nil {
-		nodes = newLocalNode(registry)
+		nodes = dispatch.NewLocalNode(registry)
 	}
 
 	return &Manager{
@@ -84,8 +86,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	localRunner := runner.NewLocalRunner(node.ManagerNodeID, m.cfg, m.ollamaClient, m.approvers, m.tools)
 
-	srv := NewEngine(localRunner, m.cfg, m.approvers, m.nodes, m.store, m.registry)
-	srv.remote = m.opts.RemoteOpen // nil in core
+	srv := engine.NewEngine(localRunner, m.cfg, m.approvers, m.nodes, m.store, m.registry)
+	srv.Remote = m.opts.RemoteOpen // nil in core
 	m.srv = srv
 
 	// Self-register with the real model list.

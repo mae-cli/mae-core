@@ -1,4 +1,4 @@
-package manager
+package dispatch
 
 import (
 	"context"
@@ -10,19 +10,27 @@ import (
 // Lets a local runner write to a TaskStream while consume reads from it as a recvStream.
 type localPipe struct {
 	ctx context.Context
-	ch  chan *task.Chunk
-	err error
+	Ch  chan *task.Chunk
+	Err error
 }
 
-func newLocalPipe(ctx context.Context) *localPipe {
-	return &localPipe{ctx: ctx, ch: make(chan *task.Chunk, 64)}
+func NewLocalPipe(ctx context.Context) *localPipe {
+	return &localPipe{ctx: ctx, Ch: make(chan *task.Chunk, 64)}
+}
+
+// Start runs fn in a goroutine and closes the stream when it returns.
+func (p *localPipe) Start(fn func() error) {
+	go func() {
+		defer close(p.Ch)
+		p.Err = fn()
+	}()
 }
 
 func (p *localPipe) Context() context.Context { return p.ctx }
 
 func (p *localPipe) Send(r *task.Chunk) error {
 	select {
-	case p.ch <- r:
+	case p.Ch <- r:
 		return nil
 	case <-p.ctx.Done():
 		return p.ctx.Err()
@@ -30,11 +38,11 @@ func (p *localPipe) Send(r *task.Chunk) error {
 }
 
 func (p *localPipe) Recv() (*task.Chunk, error) {
-	if r, ok := <-p.ch; ok {
+	if r, ok := <-p.Ch; ok {
 		return r, nil
 	}
-	if p.err != nil {
-		return nil, p.err
+	if p.Err != nil {
+		return nil, p.Err
 	}
 	return nil, io.EOF
 }

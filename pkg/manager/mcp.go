@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"sort"
-	"strings"
 
 	"github.com/mae-cli/mae-core/pkg/config"
 	"github.com/mae-cli/mae-core/pkg/mcp"
@@ -104,20 +102,4 @@ func (m *Manager) reloadMCPFromFile(ctx context.Context) {
 	res := m.tools.Reload(ctx, cfg.MCPServers)
 	log.Printf("mcp: reloaded started=%v stopped=%v restarted=%v updated=%v failed=%v",
 		res.Started, res.Stopped, res.Restarted, res.Updated, res.Failed)
-}
-
-// Returns the distinct MCP server prefixes, sorted.
-func mcpServers(names []string) []string {
-	seen := map[string]bool{}
-	for _, n := range names {
-		if server, _, ok := strings.Cut(n, "__"); ok {
-			seen[server] = true
-		}
-	}
-	out := make([]string, 0, len(seen))
-	for s := range seen {
-		out = append(out, s)
-	}
-	sort.Strings(out)
-	return out
 }

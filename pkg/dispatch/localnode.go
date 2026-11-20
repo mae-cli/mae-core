@@ -1,4 +1,4 @@
-package manager
+package dispatch
 
 import (
 	"sync"
@@ -20,7 +20,7 @@ type localNode struct {
 	registry *task.TaskRegistry
 }
 
-func newLocalNode(registry *task.TaskRegistry) *localNode {
+func NewLocalNode(registry *task.TaskRegistry) *localNode {
 	return &localNode{registry: registry}
 }
 

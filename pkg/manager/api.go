@@ -20,7 +20,7 @@ func (m *Manager) RunTask(ctx context.Context, t *task.Spec, s TaskStream) error
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	return m.srv.run(ctx, t, s)
+	return m.srv.Run(ctx, t, s)
 }
 
 // Asks the user's approver for a decision on a tool call.
