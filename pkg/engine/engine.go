@@ -21,7 +21,6 @@ import (
 	"github.com/mae-cli/mae-core/pkg/tools"
 )
 
-// Engine implements pb.MaeServer on the manager side.
 type Engine struct {
 	cfg         node.NodeConfig
 	approvers   *task.ApproverRegistry
@@ -33,7 +32,6 @@ type Engine struct {
 	Remote      dispatch.RemoteOpener
 }
 
-// NewEngine builds an Engine from its dependencies.
 func NewEngine(
 	r runner.Runner,
 	cfg node.NodeConfig,
@@ -52,7 +50,7 @@ func NewEngine(
 	}
 }
 
-// run executes a task end to end. It is transport-agnostic: the api layer
+// Executes a task end to end. It is transport-agnostic: the api layer
 // can call it through the in-process pipe, or via gRPC through the wrapper.
 func (e *Engine) Run(ctx context.Context, t *task.Spec, stream task.TaskStream) error {
 	// Classification & requirements
@@ -140,7 +138,7 @@ func (e *Engine) Run(ctx context.Context, t *task.Spec, stream task.TaskStream) 
 	})
 }
 
-// submitPlanned plans the goal and runs the plan. It returns false only when
+// Plans the goal and runs it. It returns false only when
 // planning itself failed, so the caller can fall back to the normal chat path.
 // Once a plan has started running, errors are sent to the user and it returns true.
 func (e *Engine) submitPlanned(t *task.Spec, stream task.TaskStream, goal string) bool {
@@ -181,7 +179,7 @@ func (e *Engine) submitPlanned(t *task.Spec, stream task.TaskStream, goal string
 	return true
 }
 
-// open starts a task on a node and returns a stream to read results from.
+// Starts a task on a node and returns a stream to read results from.
 // Local nodes run in-process through a pipe; remote nodes go over gRPC.
 func (e *Engine) open(ctx context.Context, target *node.Node, t *task.Spec) (dispatch.RecvStream, context.CancelFunc, error) {
 	if target.ID == e.runner.ID() {
@@ -204,7 +202,7 @@ func (e *Engine) open(ctx context.Context, target *node.Node, t *task.Spec) (dis
 	return st, func() {}, nil
 }
 
-// ResolveApproval finds the user's approver for a task (plan steps resolve to
+// Finds the user's approver for a task (plan steps resolve to
 // their parent task) and asks it for a decision.
 func (e *Engine) ResolveApproval(ctx context.Context, taskID string, req agent.ApprovalRequest) (agent.Decision, error) {
 	lookupID := taskID
@@ -218,7 +216,7 @@ func (e *Engine) ResolveApproval(ctx context.Context, taskID string, req agent.A
 	return approver.Approve(ctx, req)
 }
 
-// mcpServerNames returns the distinct MCP server prefixes across all workers.
+// Returns the distinct MCP server prefixes across all workers.
 func (e *Engine) mcpServerNames() []string {
 	var names []string
 	for _, t := range e.mcpCatalog() {
@@ -246,7 +244,7 @@ func supportsThinking(n *node.Node, model string) bool {
 	return m != nil && m.SupportsThinking
 }
 
-// toHistory converts stored conversation messages (DB rows) into wire format
+// Converts stored conversation messages (DB rows) into wire format
 // for dispatching a Task to a node. Manager-side.
 func toHistory(msgs []models.Message) []ollama.ChatMessage {
 	out := make([]ollama.ChatMessage, 0, len(msgs))
@@ -266,24 +264,6 @@ func (e *Engine) forwarder(taskID string, stream task.TaskStream) func(*task.Chu
 		r.TaskID, r.Done = taskID, false
 		_ = stream.Send(r)
 	}
-}
-
-// Records a phase that never got a stream (placement/connect/submit).
-func (e *Engine) failPhase(parentID string, ph phaseSpec, err error) {
-	id := e.registry.BeginStep(parentID, task.Step{
-		Type: task.StepPhase, Name: ph.Name, Input: ph.Input,
-		NodeID: ph.NodeID(), Model: ph.Model,
-		Status: task.StatusFailed, Error: err.Error(),
-	})
-	e.registry.EndStep(parentID, id, nil)
-}
-
-// Records an instant phase with a fixed status (e.g. skipped).
-func (e *Engine) markPhase(parentID string, ph phaseSpec, status string) {
-	id := e.registry.BeginStep(parentID, task.Step{
-		Type: task.StepPhase, Name: ph.Name, Status: status,
-	})
-	e.registry.EndStep(parentID, id, nil)
 }
 
 func (e *Engine) consume(parentID string, ph phaseSpec, stream dispatch.RecvStream, fwd func(*task.Chunk)) (string, error) {
@@ -452,6 +432,15 @@ func (e *Engine) consume(parentID string, ph phaseSpec, stream dispatch.RecvStre
 
 		case task.ChunkAnswerStart:
 			setStage("answering")
+		}
+	}
+}
+
+// Wraps fwd so only model load start/end chunks pass through.
+func loadOnly(fwd func(*task.Chunk)) func(*task.Chunk) {
+	return func(c *task.Chunk) {
+		if c != nil && (c.Type == task.ChunkModelLoadStart || c.Type == task.ChunkModelLoadEnd) {
+			fwd(c)
 		}
 	}
 }

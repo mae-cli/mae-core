@@ -1,0 +1,252 @@
+package placement
+
+import (
+	"log"
+	"strings"
+
+	"github.com/mae-cli/mae-core/pkg/agent"
+	"github.com/mae-cli/mae-core/pkg/node"
+	"github.com/mae-cli/mae-core/pkg/ollama"
+	"github.com/mae-cli/mae-core/pkg/task"
+)
+
+// Selects the best (node, model) pair from nodes. It is pure: no locks,
+// no clock, no registry. Callers filter out stale nodes and supply load
+// (active + pending tasks per node ID).
+func Pick(nodes []*node.Node, req task.StepRequirements, load map[string]int) Result {
+	anyOnline := false
+	sawToolMiss := false
+	var best *node.Node
+	var bestModelName string
+	var bestScore placementScore
+
+	for _, e := range nodes {
+		if e == nil || e.Snapshot == nil || !e.Snapshot.OllamaReady {
+			log.Printf("placement: skip %s: ollama not ready", entryID(e))
+			continue
+		}
+		info := e.Snapshot
+		anyOnline = true
+
+		if !HasTools(info, req.RequiredTools) {
+			log.Printf("placement: skip %s: missing required tools %v", e.ID, req.RequiredTools)
+			sawToolMiss = true
+			continue
+		}
+
+		if req.NeedsGPU {
+			if info.VramTotalMb == 0 {
+				continue
+			}
+			if req.MinVramMb > 0 && getVRAMFree(info) < req.MinVramMb {
+				continue
+			}
+		}
+
+		model := filterAndSelectModel(info, req)
+		if model == nil {
+			log.Printf("placement: skip %s: no matching model (%d available)", e.ID, len(info.AvailableModels))
+			continue
+		}
+
+		s := scoreWorker(info, model, req, load[e.ID])
+		log.Printf("placement: node=%s model=%s warm=%v fits=%v gpu=%v size=%d free=%d total=%d",
+			e.ID, model.Name, s.warm, s.fits, s.gpu,
+			ModelFootprintMB(model), getVRAMFree(info), info.VramTotalMb)
+
+		if best == nil || s.betterThan(bestScore) || (s == bestScore && e.ID < best.ID) {
+			best, bestModelName, bestScore = e, model.Name, s
+		}
+	}
+
+	if best == nil {
+		switch {
+		case !anyOnline:
+			return Result{Reason: NoNodesOnline}
+		case sawToolMiss:
+			return Result{Reason: NoMatchingTool}
+		default:
+			return Result{Reason: NoMatchingModel}
+		}
+	}
+
+	return Result{
+		Node:      best.Clone(),
+		ModelName: bestModelName,
+		Reason:    PlacementOK,
+	}
+}
+
+// ─── Exported helpers ─────────────────────────────────────────────────────────
+
+// Reports whether the worker advertises every required tool.
+func HasTools(w *node.Snapshot, required []string) bool {
+	if len(required) == 0 {
+		return true
+	}
+	have := make(map[string]bool, len(w.ToolNames))
+	for _, n := range w.ToolNames {
+		have[n] = true
+	}
+	for _, r := range required {
+		if !have[r] {
+			return false
+		}
+	}
+	return true
+}
+
+// Returns the model's VRAM footprint, falling back to an
+// estimate when the reported size is unknown (0).
+func ModelFootprintMB(m *node.ModelInfo) int64 {
+	return int64(ollama.EstimateModelMB(m.VramMb, m.Params, m.Quant))
+}
+
+// Computes a model's high-level routing category from its
+// capability flags and name. Shared by manager (persistence) and cluster
+// (routing) so both agree on the same classification.
+func DeriveCategory(m *node.ModelInfo) agent.IntentCategory {
+	if m.IsEmbedding {
+		return agent.CategoryEmbedding
+	}
+	// removed: if m.SupportsThinking { return reasoning }
+	name := strings.ToLower(m.Name)
+	if strings.Contains(name, "code") || strings.Contains(name, "coder") {
+		return agent.CategoryCoding
+	}
+	return agent.CategoryChat
+}
+
+// ─── Model selection ──────────────────────────────────────────────────────────
+
+// Prefers a model that fits the hardware, and falls back
+// to one that doesn't if nothing fits.
+func filterAndSelectModel(info *node.Snapshot, req task.StepRequirements) *node.ModelInfo {
+	if m := selectModel(info, req, true); m != nil {
+		return m
+	}
+	return selectModel(info, req, false) // nothing fits: allow it anyway
+}
+
+func selectModel(info *node.Snapshot, req task.StepRequirements, requireFit bool) *node.ModelInfo {
+	var best *node.ModelInfo
+
+	for _, m := range info.AvailableModels {
+		if !modelMatches(m, req) {
+			continue
+		}
+		if requireFit && !fitsHardware(info, m, req.PreferCapable) {
+			continue
+		}
+		if best == nil {
+			best = m
+			continue
+		}
+
+		mSize := ModelFootprintMB(m)
+		bestSize := ModelFootprintMB(best)
+
+		// If PreferCapable is set, pick the larger model
+		if req.PreferCapable && mSize > bestSize {
+			best = m
+			continue
+		}
+
+		// If PreferLight is set, pick the smaller model
+		if req.PreferLight && mSize < bestSize {
+			best = m
+			continue
+		}
+	}
+
+	return best
+}
+
+// Reports whether a model satisfies a step's capability requirements.
+func modelMatches(m *node.ModelInfo, req task.StepRequirements) bool {
+	// Hard check: Embedding isolation
+	if m.IsEmbedding && req.Category != "embedding" && req.TargetRole != agent.RoleEmbedding {
+		return false
+	}
+
+	// Hardware / VRAM headroom checks
+	if req.NeedsGPU && m.Status != "loaded" && m.VramMb == 0 {
+		return false
+	}
+	if req.MinVramMb > 0 && m.VramMb < req.MinVramMb {
+		return false
+	}
+
+	// Category matching (if explicitly requested)
+	if req.Category != "" && DeriveCategory(m) != req.Category {
+		return false
+	}
+
+	// Target Role matching (functional capability check)
+	if req.TargetRole != "" && !agent.SupportsRole(m, req.TargetRole) {
+		return false
+	}
+
+	// Explicit feature requirements
+	if req.NeedsThinking && !m.SupportsThinking {
+		return false
+	}
+	if req.NeedsTools && !m.SupportsTools {
+		return false
+	}
+
+	// Context size checks
+	effectiveContext := m.ContextSize
+	if effectiveContext == 0 {
+		effectiveContext = m.MaxContextTokens
+	}
+	if req.MinContextTokens > 0 && effectiveContext < req.MinContextTokens {
+		return false
+	}
+
+	return true
+}
+
+// Reports whether a model can run on the node's GPU.
+// CPU-only nodes always pass (RAM limits aren't tracked yet).
+// TODO: track ram limit
+func fitsHardware(info *node.Snapshot, m *node.ModelInfo, leaveRoom bool) bool {
+	if info.VramTotalMb == 0 {
+		return true // CPU nodes can attempt to load models in RAM
+	}
+	size := ModelFootprintMB(m)
+	// Check if size was passed in bytes by mistake (> 1TB in MB units)
+	if size > 1_000_000 {
+		size = size / (1024 * 1024)
+	}
+	limit := info.VramTotalMb
+	if leaveRoom {
+		limit = limit * 60 / 100 // ~9.8GB on a 16GB card, leaves room for a second model
+	}
+	return uint64(size) <= limit
+}
+
+// ─── helpers ────────────────────────────────────────────────────────────
+
+func getVRAMFree(info *node.Snapshot) uint64 {
+	if info.VramTotalMb == 0 || info.VramUsedMb > info.VramTotalMb {
+		return 0
+	}
+	return info.VramTotalMb - info.VramUsedMb
+}
+
+func isModelLoaded(info *node.Snapshot, modelName string) bool {
+	for _, lm := range info.LoadedModels {
+		if lm.Name == modelName {
+			return true
+		}
+	}
+	return false
+}
+
+func entryID(e *node.Node) string {
+	if e == nil {
+		return "<nil>"
+	}
+	return e.ID
+}

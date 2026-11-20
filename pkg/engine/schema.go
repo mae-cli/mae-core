@@ -10,7 +10,7 @@ func mustJSON(v any) json.RawMessage {
 	return b
 }
 
-func ClassifierSchema() json.RawMessage {
+func classifierSchema() json.RawMessage {
 	return mustJSON(map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -24,7 +24,7 @@ func ClassifierSchema() json.RawMessage {
 	})
 }
 
-func PlannerSchema(lim planLimits) json.RawMessage {
+func plannerSchema(lim planLimits) json.RawMessage {
 	strs := map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 	return mustJSON(map[string]any{
 		"type": "object",
