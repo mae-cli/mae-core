@@ -45,7 +45,7 @@ var migrationStatements = []string{
 
 	// Models
 	`CREATE TABLE IF NOT EXISTS models (
-		model_id           TEXT PRIMARY KEY,
+		id           TEXT PRIMARY KEY,
 		family             TEXT NOT NULL,
 		category           TEXT NOT NULL,
 		max_context_tokens INTEGER NOT NULL,

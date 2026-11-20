@@ -12,7 +12,7 @@ import (
 func (s *Store) UpsertModel(ctx context.Context, modelID string, family string, category agent.IntentCategory, maxCtx int64, capsJSON string) (*models.Model, error) {
 	query := `
 		INSERT INTO models (
-			model_id,
+			id,
 			family,
 			category,
 			max_context_tokens,
@@ -20,19 +20,19 @@ func (s *Store) UpsertModel(ctx context.Context, modelID string, family string, 
 			capabilities_json,
 			updated_at
 		) VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP)
-		ON CONFLICT(model_id) DO UPDATE SET
+		ON CONFLICT(id) DO UPDATE SET
 			family             = excluded.family,
 			category           = excluded.category,
 			max_context_tokens = excluded.max_context_tokens,
 			is_active          = 1,
 			capabilities_json  = excluded.capabilities_json,
 			updated_at         = CURRENT_TIMESTAMP
-		RETURNING model_id, family, category, max_context_tokens, is_active, capabilities_json, updated_at;
+		RETURNING id, family, category, max_context_tokens, is_active, capabilities_json, updated_at;
 	`
 
 	var m models.Model
 	err := s.db.QueryRowContext(ctx, query, modelID, family, category, maxCtx, capsJSON).Scan(
-		&m.ModelID,
+		&m.ID,
 		&m.Family,
 		&m.Category,
 		&m.MaxContextTokens,
