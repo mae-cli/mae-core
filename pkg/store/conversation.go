@@ -10,6 +10,10 @@ import (
 	"github.com/mae-cli/mae-core/pkg/models"
 )
 
+// -----------------------------------------------------------------------------
+// Create
+// -----------------------------------------------------------------------------
+
 // Inserts a new conversation thread.
 func (s *Store) CreateConversation(ctx context.Context, id, title string) (*models.Conversation, error) {
 	query := `
@@ -29,6 +33,10 @@ func (s *Store) CreateConversation(ctx context.Context, id, title string) (*mode
 	}
 	return &conv, nil
 }
+
+// -----------------------------------------------------------------------------
+// Read & Queries
+// -----------------------------------------------------------------------------
 
 // Fetches an active conversation alongside all its active messages.
 func (s *Store) GetConversation(ctx context.Context, id string) (*models.ConversationWithMessages, error) {
@@ -114,50 +122,6 @@ func (s *Store) ListConversations(ctx context.Context) ([]*models.Conversation, 
 	return convs, nil
 }
 
-// Updates the conversation title.
-func (s *Store) UpdateConversationTitle(ctx context.Context, id, title string) error {
-	query := `
-		UPDATE conversations
-		SET title = ?
-		WHERE id = ? AND deleted_at IS NULL;
-	`
-	res, err := s.db.ExecContext(ctx, query, title, id)
-	if err != nil {
-		return fmt.Errorf("update title: %w", err)
-	}
-	rows, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rows == 0 {
-		return fmt.Errorf("conversation not found or soft-deleted")
-	}
-	return nil
-}
-
-// Marks a conversation and all its associated messages as deleted inside a single transaction.
-func (s *Store) SoftDeleteConversation(ctx context.Context, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin tx: %w", err)
-	}
-	defer tx.Rollback()
-
-	now := time.Now().UTC()
-
-	if _, err := tx.ExecContext(ctx, `UPDATE conversations SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, now, id); err != nil {
-		return fmt.Errorf("soft delete conversation: %w", err)
-	}
-
-	if _, err := tx.ExecContext(ctx, `UPDATE messages SET deleted_at = ? WHERE conversation_id = ? AND deleted_at IS NULL`, now, id); err != nil {
-		return fmt.Errorf("soft delete child messages: %w", err)
-	}
-
-	return tx.Commit()
-}
-
-// --- Trash & Restoration Operations ---
-
 // Fetches all soft-deleted conversations.
 func (s *Store) ListTrashConversations(ctx context.Context) ([]*models.Conversation, error) {
 	query := `
@@ -186,6 +150,65 @@ func (s *Store) ListTrashConversations(ctx context.Context) ([]*models.Conversat
 	return convs, nil
 }
 
+// Reports whether any conversation, including
+// soft-deleted ones, already uses this ID.
+func (s *Store) ConversationIDTaken(ctx context.Context, id string) (bool, error) {
+	var one int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM conversations WHERE id = ?;`, id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check conversation id: %w", err)
+	}
+	return true, nil
+}
+
+// Returns the most recently active conversation whose ID
+// starts with idPrefix (newest message, falling back to creation time).
+func (s *Store) LatestConversationID(ctx context.Context, idPrefix string) (string, bool, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT c.id
+		FROM conversations c
+		LEFT JOIN messages m ON m.conversation_id = c.id AND m.deleted_at IS NULL
+		WHERE c.deleted_at IS NULL AND c.id LIKE ?
+		GROUP BY c.id
+		ORDER BY COALESCE(MAX(m.created_at), c.created_at) DESC, c.created_at DESC
+		LIMIT 1;`, idPrefix+"%").Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("latest conversation: %w", err)
+	}
+	return id, true, nil
+}
+
+// -----------------------------------------------------------------------------
+// Update & Restore
+// -----------------------------------------------------------------------------
+
+func (s *Store) UpdateConversationTitle(ctx context.Context, id, title string) error {
+	query := `
+		UPDATE conversations
+		SET title = ?
+		WHERE id = ? AND deleted_at IS NULL;
+	`
+	res, err := s.db.ExecContext(ctx, query, title, id)
+	if err != nil {
+		return fmt.Errorf("update title: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return fmt.Errorf("conversation not found or soft-deleted")
+	}
+	return nil
+}
+
 // Unmarks deleted_at for a conversation and its messages.
 func (s *Store) RestoreConversation(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -200,6 +223,31 @@ func (s *Store) RestoreConversation(ctx context.Context, id string) error {
 
 	if _, err := tx.ExecContext(ctx, `UPDATE messages SET deleted_at = NULL WHERE conversation_id = ?`, id); err != nil {
 		return fmt.Errorf("restore messages: %w", err)
+	}
+
+	return tx.Commit()
+}
+
+// -----------------------------------------------------------------------------
+// Delete, Trash & Purge
+// -----------------------------------------------------------------------------
+
+// Marks a conversation and all its associated messages as deleted inside a single transaction.
+func (s *Store) SoftDeleteConversation(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	now := time.Now().UTC()
+
+	if _, err := tx.ExecContext(ctx, `UPDATE conversations SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, now, id); err != nil {
+		return fmt.Errorf("soft delete conversation: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `UPDATE messages SET deleted_at = ? WHERE conversation_id = ? AND deleted_at IS NULL`, now, id); err != nil {
+		return fmt.Errorf("soft delete child messages: %w", err)
 	}
 
 	return tx.Commit()
