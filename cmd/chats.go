@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mae-cli/mae-core/pkg/config"
 	"github.com/mae-cli/mae-core/pkg/logger"
 	"github.com/mae-cli/mae-core/pkg/models"
 	"github.com/spf13/cobra"
@@ -38,7 +39,12 @@ func newChatsListCmd(open storeOpener) *cobra.Command {
 		Args:    cobra.NoArgs,
 
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			st, cleanup, err := open(cmd.Context())
+			appCfg, err := config.InitConfig()
+			if err != nil {
+				return fmt.Errorf("init config: %w", err)
+			}
+
+			st, cleanup, err := open(cmd.Context(), appCfg.DBPath)
 			if err != nil {
 				return err
 			}
@@ -55,7 +61,8 @@ func newChatsListCmd(open storeOpener) *cobra.Command {
 			}
 
 			if len(convs) == 0 {
-				logger.PrintInfo("No conversations found\n")
+				logger.PrintInfo("No conversations found")
+				fmt.Fprintln(os.Stderr)
 				return nil
 			}
 
@@ -99,7 +106,12 @@ func newChatsDeleteCmd(open storeOpener) *cobra.Command {
 		Short:   "Move conversations to the trash (--hard to remove permanently)",
 
 		RunE: func(cmd *cobra.Command, args []string) error {
-			st, cleanup, err := open(cmd.Context())
+			appCfg, err := config.InitConfig()
+			if err != nil {
+				return fmt.Errorf("init config: %w", err)
+			}
+
+			st, cleanup, err := open(cmd.Context(), appCfg.DBPath)
 			if err != nil {
 				return err
 			}
@@ -140,6 +152,7 @@ func newChatsDeleteCmd(open storeOpener) *cobra.Command {
 					len(ids),
 				)) {
 					logger.PrintWarn("Deletion aborted")
+					fmt.Fprintln(os.Stderr)
 					return nil
 				}
 			}
@@ -158,13 +171,16 @@ func newChatsDeleteCmd(open storeOpener) *cobra.Command {
 					errs = append(errs, err)
 
 					logger.PrintErr("Failed to delete conversation %s: %v", id, err)
+					fmt.Fprintln(os.Stderr)
 					continue
 				}
 
 				if hard {
 					logger.PrintOK("Permanently deleted conversation %s", id)
+					fmt.Fprintln(os.Stderr)
 				} else {
 					logger.PrintOK("Moved conversation %s to trash", id)
+					fmt.Fprintln(os.Stderr)
 				}
 			}
 

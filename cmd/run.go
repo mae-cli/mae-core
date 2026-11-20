@@ -7,11 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"os/signal"
 	"strings"
-	"time"
 
 	"github.com/mae-cli/mae-core/pkg/agent"
 	"github.com/mae-cli/mae-core/pkg/chat"
@@ -23,11 +20,6 @@ import (
 	"github.com/mae-cli/mae-core/pkg/task"
 	"github.com/spf13/cobra"
 )
-
-type turnOpts struct {
-	showWait bool
-	verbose  bool
-}
 
 const cliChatPrefix = "cli-"
 
@@ -91,7 +83,7 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 	}
 
 	// Initialize store
-	st, closeStore, err := openStore(ctx)
+	st, closeStore, err := openStore(ctx, appCfg.DBPath)
 	if err != nil {
 		return err
 	}
@@ -101,17 +93,9 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 	approvers := task.NewApproverRegistry()
 	mgr := manager.New(0, nodeCfg, st, registry, approvers, manager.Options{})
 
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- mgr.Start(ctx)
-	}()
-
-	select {
-	case <-mgr.Ready():
-	case err := <-errCh:
-		return fmt.Errorf("manager failed to start: %w", err)
-	case <-ctx.Done():
-		return ctx.Err()
+	// Begin the manager loop
+	if err := startManager(ctx, mgr); err != nil {
+		return err
 	}
 
 	stdinIsTTY := false
@@ -193,219 +177,6 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 	return err
 }
 
-// Sends one prompt to a conversation and streams the reply.
-// Model output goes to stdout; progress goes to stderr.
-func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap agent.Approver, opts turnOpts) error {
-	start := time.Now()
-
-	waiting := false
-	clearWait := func() {
-		if waiting {
-			fmt.Fprint(os.Stderr, "\r\033[K")
-			waiting = false
-		}
-	}
-
-	if opts.showWait {
-		fmt.Fprint(os.Stderr, "  thinking...")
-		waiting = true
-	}
-
-	sawTokens := false
-	toolCalls, toolFailures := 0, 0
-	var callStart time.Time
-
-	req := chat.Request{
-		TaskID:         fmt.Sprintf("cli-%d", time.Now().UnixNano()),
-		ConversationID: convID,
-		Prompt:         prompt,
-		Approver:       ap,
-	}
-
-	hooks := chat.Hooks{
-		OnChunk: func(c *task.Chunk) error {
-			clearWait()
-
-			switch c.Type {
-			case task.ChunkToken:
-				sawTokens = true
-				_, err := fmt.Print(c.Content)
-				return err
-
-			case task.ChunkToolCall:
-				logger.Info("tool call", "skill", c.Skill)
-				toolCalls++
-				callStart = time.Now()
-
-				if opts.verbose && c.Content != "" {
-					logger.PrintInfo("Calling %s %s", c.Skill, oneLine(c.Content, 120))
-				} else {
-					logger.PrintInfo("Calling %s...", c.Skill)
-				}
-
-			case task.ChunkToolResult:
-				logger.Info("tool result", "skill", c.Skill)
-
-				var took time.Duration
-				if !callStart.IsZero() {
-					took = time.Since(callStart).Round(10 * time.Millisecond)
-				}
-
-				if reason, failed := agent.ParseToolError(c.Content); failed {
-					toolFailures++
-					limit := 120
-					if opts.verbose {
-						limit = 400
-					}
-					logger.PrintErr("loading %s failed: %s", c.Model, oneLine(reason, limit))
-				} else {
-					logger.PrintOK("%s done%s", c.Skill, tookSuffix(took))
-				}
-
-				fmt.Fprintln(os.Stderr)
-			}
-
-			return nil
-		},
-	}
-
-	res := svc.Run(ctx, req, hooks)
-	clearWait()
-
-	// Fall back to the final answer if no streamed tokens arrived.
-	if !sawTokens && res.Answer != "" {
-		fmt.Print(res.Answer)
-	}
-
-	fmt.Println()
-
-	switch {
-	case toolCalls > 0 && toolFailures == toolCalls:
-		subject := "the tool call"
-		if toolCalls > 1 {
-			subject = fmt.Sprintf("all %d tool calls", toolCalls)
-		}
-		logger.PrintWarn("%s failed; the answer above may not be based on tool results\n", subject)
-
-	case toolFailures > 0:
-		logger.PrintWarn("%d of %s failed\n", toolFailures, plural(toolCalls, "tool call"))
-	}
-
-	if res.Status == task.StatusCompleted && res.Model != "" && flagVerbose {
-		parts := []string{res.Model + onNode(res.NodeID)}
-		parts = append(parts, time.Since(start).Round(100*time.Millisecond).String())
-		if toolCalls > 0 {
-			parts = append(parts, plural(toolCalls, "tool call"))
-		}
-		logger.PrintInfo("%s", strings.Join(parts, " · "))
-	}
-
-	fmt.Fprintln(os.Stderr)
-
-	switch res.Status {
-	case task.StatusCompleted:
-		return nil
-	case task.StatusCancelled:
-		return context.Canceled
-	default:
-		if res.Err != nil {
-			return res.Err
-		}
-		return fmt.Errorf("task ended with unexpected status: %v", res.Status)
-	}
-}
-
-func onNode(id string) string {
-	switch id {
-	case "":
-		return ""
-	case "__manager__":
-		return " on local"
-	default:
-		return " on " + id
-	}
-}
-
-func oneLine(s string, max int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	r := []rune(s)
-	if len(r) > max {
-		return string(r[:max-1]) + "…"
-	}
-	return s
-}
-
-func interactiveLoop(ctx context.Context, svc *chat.Service, convID, first string, ap agent.Approver, tty bool, stdinReader *bufio.Reader) error {
-	sent := 0
-	defer func() {
-		if sent > 0 {
-			logger.PrintInfo("Resume with: mae run -i -c   (or --chat %s)", convID)
-			fmt.Fprintln(os.Stderr)
-		}
-	}()
-
-	turn := func(p string) error {
-		sent++
-		turnCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
-		defer stop()
-
-		err := runTurn(turnCtx, svc, convID, p, ap, turnOpts{showWait: tty, verbose: flagVerbose})
-
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
-		switch {
-		case errors.Is(err, context.Canceled):
-			logger.PrintInfo("Interrupted")
-			fmt.Fprintln(os.Stderr)
-		case err != nil:
-			fmt.Fprintf(os.Stderr, "error: %v\n\n", err)
-		}
-
-		return nil
-	}
-
-	if first != "" {
-		if err := turn(first); err != nil {
-			return err
-		}
-	}
-
-	// Reuse the reader passed in so terminal approval and user input
-	// do not compete for separate buffered readers.
-	in := stdinReader
-
-	for {
-		if tty {
-			fmt.Fprint(os.Stderr, "> ")
-		}
-
-		line, readErr := in.ReadString('\n')
-		text := strings.TrimSpace(line)
-
-		if text == "/exit" || text == "/quit" {
-			return nil
-		}
-
-		if text != "" {
-			if err := turn(text); err != nil {
-				return err
-			}
-		}
-
-		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
-				if tty {
-					fmt.Fprintln(os.Stderr)
-				}
-				return nil
-			}
-			return readErr
-		}
-	}
-}
-
 func newConversationID(ctx context.Context, st *store.Store) (string, error) {
 	for range 10 {
 		var b [3]byte
@@ -463,18 +234,4 @@ func resolveChatID(ctx context.Context, st *store.Store, arg string) (string, er
 	}
 
 	return "", fmt.Errorf("no such conversation %q", arg)
-}
-
-func plural(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
-}
-
-func tookSuffix(d time.Duration) string {
-	if d <= 0 {
-		return ""
-	}
-	return " (" + d.String() + ")"
 }
