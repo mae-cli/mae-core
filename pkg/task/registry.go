@@ -7,7 +7,10 @@ import (
 	"unicode/utf8"
 )
 
-const maxThinkingBytes = 32 * 1024
+const (
+	historyLimit     = 50
+	maxThinkingBytes = 32 * 1024
+)
 
 type TaskRegistry struct {
 	mu          sync.RWMutex
@@ -90,6 +93,14 @@ func (r *TaskRegistry) CountByNode() map[string]int {
 		}
 	}
 	return counts
+}
+
+func (r *TaskRegistry) History() []ActiveTask {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]ActiveTask, len(r.history))
+	copy(out, r.history) // newest last
+	return out
 }
 
 // -----------------------------------------------------------------------------
@@ -264,6 +275,40 @@ func (r *TaskRegistry) Remove(id string) {
 	if ok {
 		r.publish(TaskEvent{Type: TaskRemoved, Task: snapshot})
 	}
+}
+
+// Idempotent: the first call wins, later calls are no-ops.
+func (r *TaskRegistry) Finish(id, status string) {
+	r.mu.Lock()
+	t, ok := r.tasks[id]
+	if !ok {
+		r.mu.Unlock()
+		return
+	}
+	now := time.Now()
+	t.Status, t.FinishedAt = status, &now
+	for i := range t.Steps {
+		if t.Steps[i].Status == StatusRunning {
+			t.Steps[i].EndTime = &now
+			switch status {
+			case StatusFailed:
+				t.Steps[i].Status = StatusFailed
+			case StatusCancelled:
+				t.Steps[i].Status = StatusCancelled
+			default:
+				t.Steps[i].Status = StatusCompleted
+			}
+		}
+	}
+	full := t.clone()
+	r.history = append(r.history, full)
+	if len(r.history) > historyLimit {
+		r.history = r.history[len(r.history)-historyLimit:]
+	}
+	delete(r.tasks, id)
+	r.mu.Unlock()
+
+	r.publish(TaskEvent{Type: TaskRemoved, Task: full.slim()})
 }
 
 // -----------------------------------------------------------------------------
