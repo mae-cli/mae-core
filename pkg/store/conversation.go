@@ -10,6 +10,8 @@ import (
 	"github.com/mae-cli/mae-core/pkg/models"
 )
 
+var ErrConversationNotFound = errors.New("conversation not found")
+
 // -----------------------------------------------------------------------------
 // Create
 // -----------------------------------------------------------------------------
@@ -190,26 +192,36 @@ func (s *Store) LatestConversationID(ctx context.Context, idPrefix string) (stri
 // -----------------------------------------------------------------------------
 
 func (s *Store) UpdateConversationTitle(ctx context.Context, id, title string) error {
-	query := `
-		UPDATE conversations
-		SET title = ?
-		WHERE id = ? AND deleted_at IS NULL;
-	`
-	res, err := s.db.ExecContext(ctx, query, title, id)
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE conversations SET title = ?
+		WHERE id = ? AND deleted_at IS NULL;`, title, id)
 	if err != nil {
 		return fmt.Errorf("update title: %w", err)
 	}
-	rows, err := res.RowsAffected()
+	n, err := res.RowsAffected()
 	if err != nil {
 		return err
 	}
-	if rows == 0 {
-		return fmt.Errorf("conversation not found or soft-deleted")
+	if n == 0 {
+		return ErrConversationNotFound
 	}
 	return nil
 }
 
-// Unmarks deleted_at for a conversation and its messages.
+// Renames only if the title is still `old`, so a user rename always wins.
+func (s *Store) UpdateConversationTitleIf(ctx context.Context, id, old, title string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE conversations SET title = ?
+		WHERE id = ? AND title = ? AND deleted_at IS NULL;`, title, id, old)
+	if err != nil {
+		return false, fmt.Errorf("update title: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// Un-deletes a conversation and only the messages that were deleted with it,
+// so turns discarded earlier (cancelled runs) stay gone.
 func (s *Store) RestoreConversation(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -217,8 +229,16 @@ func (s *Store) RestoreConversation(ctx context.Context, id string) error {
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `UPDATE conversations SET deleted_at = NULL WHERE id = ?`, id); err != nil {
+	res, err := tx.ExecContext(ctx, `
+		UPDATE conversations SET deleted_at = NULL
+		WHERE id = ? AND deleted_at IS NOT NULL`, id)
+	if err != nil {
 		return fmt.Errorf("restore conversation: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrConversationNotFound
 	}
 
 	if _, err := tx.ExecContext(ctx, `UPDATE messages SET deleted_at = NULL WHERE conversation_id = ?`, id); err != nil {
@@ -240,10 +260,16 @@ func (s *Store) SoftDeleteConversation(ctx context.Context, id string) error {
 	}
 	defer tx.Rollback()
 
-	now := time.Now().UTC()
+	now := time.Now().UTC() // one timestamp shared by the conversation and its messages
 
-	if _, err := tx.ExecContext(ctx, `UPDATE conversations SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, now, id); err != nil {
+	res, err := tx.ExecContext(ctx, `UPDATE conversations SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, now, id)
+	if err != nil {
 		return fmt.Errorf("soft delete conversation: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrConversationNotFound
 	}
 
 	if _, err := tx.ExecContext(ctx, `UPDATE messages SET deleted_at = ? WHERE conversation_id = ? AND deleted_at IS NULL`, now, id); err != nil {
@@ -255,10 +281,14 @@ func (s *Store) SoftDeleteConversation(ctx context.Context, id string) error {
 
 // Permanently removes a conversation (SQLite ON DELETE CASCADE cleans up messages).
 func (s *Store) HardDeleteConversation(ctx context.Context, id string) error {
-	query := `DELETE FROM conversations WHERE id = ?;`
-	_, err := s.db.ExecContext(ctx, query, id)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM conversations WHERE id = ?;`, id)
 	if err != nil {
 		return fmt.Errorf("hard delete conversation: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrConversationNotFound
 	}
 	return nil
 }

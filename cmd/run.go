@@ -25,8 +25,8 @@ import (
 )
 
 type turnOpts struct {
-	showWait bool // "thinking..." indicator (terminal only)
-	verbose  bool // show tool arguments and longer error text
+	showWait bool
+	verbose  bool
 }
 
 const cliChatPrefix = "cli-"
@@ -62,25 +62,14 @@ func init() {
 }
 
 func runPrompt(cmd *cobra.Command, args []string) error {
-	// Prevent Cobra from printing usage text on runtime errors.
 	cmd.SilenceUsage = true
 
 	if flagChatID != "" && flagContinue {
 		return errors.New("--chat and -c can't be used together")
 	}
 
-	// Create a cancellable context so background workers (like the manager)
-	// shut down cleanly before deferred resources (like the DB) are closed.
 	ctx, cancel := context.WithCancel(cmd.Context())
 	defer cancel()
-
-	// -------------------------------------------------------------------------
-	// Configuration & Logging
-	// -------------------------------------------------------------------------
-	appCfg, err := config.InitConfig()
-	if err != nil {
-		return fmt.Errorf("init config: %w", err)
-	}
 
 	if !flagDebug {
 		cleanup, err := logger.InitLogger()
@@ -91,28 +80,23 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	appCfg, err := config.InitConfig()
+	if err != nil {
+		return fmt.Errorf("init config: %w", err)
+	}
+
 	nodeCfg, err := node.LoadNodeConfig(appCfg.MaeDir)
 	if err != nil {
 		return fmt.Errorf("load node config: %w", err)
 	}
 
-	// -------------------------------------------------------------------------
-	// Database
-	// -------------------------------------------------------------------------
-	db, err := store.OpenDB(appCfg.DBPath)
+	// Initialize store
+	st, closeStore, err := openStore(ctx)
 	if err != nil {
-		return fmt.Errorf("open database: %w", err)
+		return err
 	}
-	defer db.Close()
+	defer closeStore()
 
-	st := store.NewStore(db)
-	if err := st.InitSchema(ctx); err != nil {
-		return fmt.Errorf("init schema: %w", err)
-	}
-
-	// -------------------------------------------------------------------------
-	// Task Manager Initialization
-	// -------------------------------------------------------------------------
 	registry := task.NewTaskRegistry()
 	approvers := task.NewApproverRegistry()
 	mgr := manager.New(0, nodeCfg, st, registry, approvers, manager.Options{})
@@ -124,31 +108,23 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 
 	select {
 	case <-mgr.Ready():
-		// Manager is ready to accept tasks.
 	case err := <-errCh:
 		return fmt.Errorf("manager failed to start: %w", err)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 
-	// -------------------------------------------------------------------------
-	// Approver
-	// -------------------------------------------------------------------------
-	// Default to denying tool executions when running non-interactively (e.g., piped).
 	stdinIsTTY := false
 	stdinReader := bufio.NewReader(os.Stdin)
 	var approver agent.Approver = agent.DenyApprover{}
+
 	if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
 		stdinIsTTY = true
 		approver = agent.NewTerminalApprover(stdinReader, logger.ConsoleOut())
 	}
 
-	// -------------------------------------------------------------------------
-	// Conversation selection
-	// -------------------------------------------------------------------------
-	// After this block convID is the full ID of an existing conversation, or ""
-	// for a new one (which then gets a fresh ID).
 	convID := flagChatID
+
 	switch {
 	case flagContinue:
 		id, found, err := st.LatestConversationID(ctx, cliChatPrefix)
@@ -193,25 +169,32 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 		Store:     st,
 		Registry:  registry,
 		Approvers: approvers,
+		Titler:    mgr,
 	}
+
 	prompt := strings.Join(args, " ")
 
 	if flagInteractive {
-		return interactiveLoop(ctx, chatSvc, convID, prompt, approver, stdinIsTTY, stdinReader)
+		err := interactiveLoop(ctx, chatSvc, convID, prompt, approver, stdinIsTTY, stdinReader)
+		chatSvc.Drain(ctx)
+		return err
 	}
 
 	err = runTurn(ctx, chatSvc, convID, prompt, approver, turnOpts{verbose: flagVerbose})
+
+	// Wait for background title generation before the CLI exits.
+	chatSvc.Drain(ctx)
+
 	if isNewChat {
 		logger.PrintInfo("Conversation: %s (continue with -c or --chat %s)", convID, convID)
 		fmt.Fprintln(os.Stderr)
 	}
+
 	return err
 }
 
 // Sends one prompt to a conversation and streams the reply.
-// Tokens go to stdout so output can be piped cleanly; progress goes to stderr.
-// If showWait is true, a "thinking..." line is shown on stderr until the first
-// output arrives.
+// Model output goes to stdout; progress goes to stderr.
 func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap agent.Approver, opts turnOpts) error {
 	start := time.Now()
 
@@ -222,6 +205,7 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 			waiting = false
 		}
 	}
+
 	if opts.showWait {
 		fmt.Fprint(os.Stderr, "  thinking...")
 		waiting = true
@@ -245,16 +229,14 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 			switch c.Type {
 			case task.ChunkToken:
 				sawTokens = true
-				fmt.Print(c.Content)
+				_, err := fmt.Print(c.Content)
+				return err
 
 			case task.ChunkToolCall:
 				logger.Info("tool call", "skill", c.Skill)
-				if sawTokens {
-					fmt.Fprintln(os.Stderr)
-					sawTokens = false
-				}
 				toolCalls++
 				callStart = time.Now()
+
 				if opts.verbose && c.Content != "" {
 					logger.PrintInfo("Calling %s %s", c.Skill, oneLine(c.Content, 120))
 				} else {
@@ -263,10 +245,12 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 
 			case task.ChunkToolResult:
 				logger.Info("tool result", "skill", c.Skill)
+
 				var took time.Duration
 				if !callStart.IsZero() {
 					took = time.Since(callStart).Round(10 * time.Millisecond)
 				}
+
 				if reason, failed := agent.ParseToolError(c.Content); failed {
 					toolFailures++
 					limit := 120
@@ -277,8 +261,10 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 				} else {
 					logger.PrintOK("%s done%s", c.Skill, tookSuffix(took))
 				}
+
 				fmt.Fprintln(os.Stderr)
 			}
+
 			return nil
 		},
 	}
@@ -286,13 +272,13 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 	res := svc.Run(ctx, req, hooks)
 	clearWait()
 
-	// If the model returned a full answer without streaming tokens, print it now.
+	// Fall back to the final answer if no streamed tokens arrived.
 	if !sawTokens && res.Answer != "" {
 		fmt.Print(res.Answer)
 	}
+
 	fmt.Println()
 
-	// System-level honesty check, independent of what the model says.
 	switch {
 	case toolCalls > 0 && toolFailures == toolCalls:
 		subject := "the tool call"
@@ -300,6 +286,7 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 			subject = fmt.Sprintf("all %d tool calls", toolCalls)
 		}
 		logger.PrintWarn("%s failed; the answer above may not be based on tool results\n", subject)
+
 	case toolFailures > 0:
 		logger.PrintWarn("%d of %s failed\n", toolFailures, plural(toolCalls, "tool call"))
 	}
@@ -312,6 +299,7 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 		}
 		logger.PrintInfo("%s", strings.Join(parts, " · "))
 	}
+
 	fmt.Fprintln(os.Stderr)
 
 	switch res.Status {
@@ -327,7 +315,6 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 	}
 }
 
-// Formats " on <node>", calling the local node "local".
 func onNode(id string) string {
 	switch id {
 	case "":
@@ -339,7 +326,6 @@ func onNode(id string) string {
 	}
 }
 
-// Collapses whitespace and truncates to max runes, for compact status lines.
 func oneLine(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	r := []rune(s)
@@ -349,34 +335,26 @@ func oneLine(s string, max int) string {
 	return s
 }
 
-// Keeps the process alive and runs each line the user types as
-// a new turn in the same conversation. If first is non-empty it is sent before
-// the first prompt appears.
-//
-// Exit with /exit, /quit or Ctrl-D. Ctrl-C during a reply cancels that turn
-// (the chat service discards it from history) and returns to the prompt.
 func interactiveLoop(ctx context.Context, svc *chat.Service, convID, first string, ap agent.Approver, tty bool, stdinReader *bufio.Reader) error {
 	sent := 0
 	defer func() {
-		// The conversation row is only created on the first message, so only
-		// show a resume hint if something was actually sent.
 		if sent > 0 {
 			logger.PrintInfo("Resume with: mae run -i -c   (or --chat %s)", convID)
 			fmt.Fprintln(os.Stderr)
 		}
 	}()
 
-	// turn runs one prompt. It returns non-nil only if the whole session
-	// should end (the parent context was cancelled).
 	turn := func(p string) error {
 		sent++
 		turnCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
 		defer stop()
 
 		err := runTurn(turnCtx, svc, convID, p, ap, turnOpts{showWait: tty, verbose: flagVerbose})
+
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+
 		switch {
 		case errors.Is(err, context.Canceled):
 			logger.PrintInfo("Interrupted")
@@ -384,6 +362,7 @@ func interactiveLoop(ctx context.Context, svc *chat.Service, convID, first strin
 		case err != nil:
 			fmt.Fprintf(os.Stderr, "error: %v\n\n", err)
 		}
+
 		return nil
 	}
 
@@ -393,17 +372,22 @@ func interactiveLoop(ctx context.Context, svc *chat.Service, convID, first strin
 		}
 	}
 
-	in := bufio.NewReader(os.Stdin)
+	// Reuse the reader passed in so terminal approval and user input
+	// do not compete for separate buffered readers.
+	in := stdinReader
+
 	for {
 		if tty {
 			fmt.Fprint(os.Stderr, "> ")
 		}
+
 		line, readErr := in.ReadString('\n')
 		text := strings.TrimSpace(line)
 
 		if text == "/exit" || text == "/quit" {
 			return nil
 		}
+
 		if text != "" {
 			if err := turn(text); err != nil {
 				return err
@@ -413,7 +397,7 @@ func interactiveLoop(ctx context.Context, svc *chat.Service, convID, first strin
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
 				if tty {
-					fmt.Fprintln(os.Stderr) // finish the prompt line after Ctrl-D
+					fmt.Fprintln(os.Stderr)
 				}
 				return nil
 			}
@@ -422,27 +406,27 @@ func interactiveLoop(ctx context.Context, svc *chat.Service, convID, first strin
 	}
 }
 
-// Returns a short ID like "cli-06fe63" that isn't used by
-// any active or soft-deleted conversation.
 func newConversationID(ctx context.Context, st *store.Store) (string, error) {
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		var b [3]byte
 		if _, err := rand.Read(b[:]); err != nil {
 			return "", fmt.Errorf("generate conversation id: %w", err)
 		}
+
 		id := cliChatPrefix + hex.EncodeToString(b[:])
 		taken, err := st.ConversationIDTaken(ctx, id)
 		if err != nil {
 			return "", err
 		}
+
 		if !taken {
 			return id, nil
 		}
 	}
+
 	return "", errors.New("could not generate a unique conversation ID")
 }
 
-// Accepts a full ID or a unique prefix, with or without "cli-".
 func resolveChatID(ctx context.Context, st *store.Store, arg string) (string, error) {
 	convs, err := st.ListConversations(ctx)
 	if err != nil {
@@ -456,14 +440,16 @@ func resolveChatID(ctx context.Context, st *store.Store, arg string) (string, er
 
 	for _, p := range candidates {
 		var matches []string
+
 		for _, c := range convs {
 			if c.ID == p {
-				return c.ID, nil // exact match always wins
+				return c.ID, nil
 			}
 			if strings.HasPrefix(c.ID, p) {
 				matches = append(matches, c.ID)
 			}
 		}
+
 		switch {
 		case len(matches) == 1:
 			return matches[0], nil
@@ -475,10 +461,10 @@ func resolveChatID(ctx context.Context, st *store.Store, arg string) (string, er
 				arg, strings.Join(matches, ", "))
 		}
 	}
+
 	return "", fmt.Errorf("no such conversation %q", arg)
 }
 
-// Formats a count with its noun: "1 tool call", "3 tool calls".
 func plural(n int, noun string) string {
 	if n == 1 {
 		return "1 " + noun
@@ -486,7 +472,6 @@ func plural(n int, noun string) string {
 	return fmt.Sprintf("%d %ss", n, noun)
 }
 
-// Formats " (1.2s)" for a duration, or "" when it rounds to nothing.
 func tookSuffix(d time.Duration) string {
 	if d <= 0 {
 		return ""

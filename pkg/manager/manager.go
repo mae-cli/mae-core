@@ -121,6 +121,13 @@ func (m *Manager) Start(ctx context.Context) error {
 	return m.opts.Serve(ctx, m)
 }
 
+func (m *Manager) Title(ctx context.Context, prompt string) (string, error) {
+	if m.srv == nil {
+		return "", task.ErrNotStarted
+	}
+	return m.srv.Title(ctx, prompt)
+}
+
 func (m *Manager) heartbeatLoop(ctx context.Context) {
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()

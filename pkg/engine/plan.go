@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mae-cli/mae-core/pkg/agent"
 	"github.com/mae-cli/mae-core/pkg/models"
@@ -404,10 +405,20 @@ func stepRequirements(st models.PlanStep) task.StepRequirements {
 	return req
 }
 
+// TODO: Consider merging?
 // Cuts s to n bytes and marks the cut.
 func clipText(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
 	return s[:n] + "\n…[truncated]"
+}
+
+// Cuts s to n runes and marks the cut.
+func clipRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:n]) + "…"
 }

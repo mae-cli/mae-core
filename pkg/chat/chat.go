@@ -8,7 +8,9 @@ import (
 	"io"
 	"log"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mae-cli/mae-core/pkg/agent"
 	"github.com/mae-cli/mae-core/pkg/manager"
@@ -26,6 +28,9 @@ type Service struct {
 	Store     *store.Store
 	Registry  *task.TaskRegistry
 	Approvers *task.ApproverRegistry
+	Titler    Titler // optional; nil keeps the truncation title
+
+	wg sync.WaitGroup
 }
 
 type Hooks struct {
@@ -63,6 +68,18 @@ type run struct {
 	lastNode  string
 	lastModel string
 	finished  bool
+	newConv   bool
+	fallback  string
+}
+
+// Lets a short-lived CLI process wait for in-flight title jobs.
+func (s *Service) Drain(ctx context.Context) {
+	done := make(chan struct{})
+	go func() { s.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 func (s *Service) Run(ctx context.Context, req Request, hooks Hooks) Result {
@@ -123,14 +140,20 @@ func (r *run) saveUserMessage() {
 		return
 	}
 	st := r.service.Store
-	if _, err := st.GetConversation(bg, r.req.ConversationID); err != nil {
-		if _, cerr := st.CreateConversation(bg, r.req.ConversationID, title(r.req.Prompt)); cerr != nil {
+	id := r.req.ConversationID
+
+	if _, err := st.GetConversation(bg, id); err != nil {
+		r.fallback = title(r.req.Prompt)
+		if _, cerr := st.CreateConversation(bg, id, r.fallback); cerr != nil {
 			log.Printf("chat: create conversation: %v", cerr)
+		} else {
+			r.newConv = true
 		}
 	}
+
 	r.userMsgID = fmt.Sprintf("msg-%d-user", time.Now().UnixNano())
 	_, err := st.CreateMessage(bg, &models.Message{
-		ID: r.userMsgID, ConversationID: r.req.ConversationID, Role: "user", Content: r.req.Prompt,
+		ID: r.userMsgID, ConversationID: id, Role: "user", Content: r.req.Prompt,
 	})
 	if err != nil {
 		log.Printf("chat: save user message: %v", err)
@@ -204,7 +227,6 @@ func (r *run) fail(ctx context.Context, err error) Result {
 	return r.finish(task.StatusFailed, err)
 }
 
-// The single exit. It runs its side effects once, whatever the outcome.
 func (r *run) finish(status string, err error) Result {
 	if r.finished {
 		return Result{Status: status, Err: err}
@@ -243,6 +265,11 @@ func (r *run) finish(status string, err error) Result {
 			log.Printf("chat: finish task: %v", ferr)
 		}
 	}
+
+	if status == task.StatusCompleted {
+		r.maybeTitle()
+	}
+
 	return Result{Status: status, Answer: r.answer.String(), NodeID: r.lastNode, Model: r.lastModel, Err: err}
 }
 
@@ -278,11 +305,54 @@ func (r *run) saveSteps() {
 	}
 }
 
-// TODO: review usage (summarise chat instead?)
-func title(prompt string) string {
-	r := []rune(prompt)
-	if len(r) > 30 {
-		return string(r[:30]) + "..."
+func (r *run) maybeTitle() {
+	s := r.service
+	if s.Titler == nil || !r.persist || !r.newConv {
+		return
 	}
-	return prompt
+	prompt := cleanPrompt(r.req.Prompt)
+	if utf8.RuneCountInString(prompt) <= titleMax {
+		return // the fallback already is the full prompt
+	}
+	convID, fallback := r.req.ConversationID, r.fallback
+
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer func() {
+			if p := recover(); p != nil {
+				log.Printf("chat: title panic: %v", p)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(bg, 30*time.Second)
+		defer cancel()
+
+		t, err := s.Titler.Title(ctx, prompt)
+		if err != nil || t == "" {
+			log.Printf("chat: title skipped: %v", err)
+			return
+		}
+		if _, err := s.Store.UpdateConversationTitleIf(ctx, convID, fallback, t); err != nil {
+			log.Printf("chat: save title: %v", err)
+		}
+	}()
 }
+
+func cleanPrompt(p string) string {
+	p = strings.TrimPrefix(strings.TrimSpace(p), "/plan ")
+	return strings.Join(strings.Fields(p), " ") // also kills newlines
+}
+
+func title(prompt string) string {
+	r := []rune(cleanPrompt(prompt))
+	if len(r) == 0 {
+		return "Untitled"
+	}
+	if len(r) > titleMax {
+		return string(r[:titleMax]) + "..."
+	}
+	return string(r)
+}
+
+// TODO: review
+var _ Titler = (*manager.Manager)(nil)

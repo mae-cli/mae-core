@@ -52,3 +52,14 @@ func plannerSchema(lim planLimits) json.RawMessage {
 		"required": []string{"steps"},
 	})
 }
+
+func titleSchema() json.RawMessage {
+	return json.RawMessage(`{
+		"type": "object",
+		"properties": {
+			"title": {"type": "string", "maxLength": 80}
+		},
+		"required": ["title"],
+		"additionalProperties": false
+	}`)
+}

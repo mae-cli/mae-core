@@ -26,7 +26,7 @@ type Config struct {
 func InitConfig() (Config, error) {
 	maeDir, err := GetMaeDir()
 	if err != nil {
-		return Config{}, fmt.Errorf("initialise root directory: %w", err)
+		return Config{}, fmt.Errorf("initialize root directory: %w", err)
 	}
 
 	configPath := filepath.Join(maeDir, "config.json")

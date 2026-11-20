@@ -56,7 +56,7 @@ func SetConsoleError(w io.Writer) {
 func InitLogger() (func(), error) {
 	maeDir, err := config.GetMaeDir()
 	if err != nil {
-		return nil, fmt.Errorf("cannot initialise logger, root dir missing: %w", err)
+		return nil, fmt.Errorf("cannot initialize logger, root dir missing: %w", err)
 	}
 
 	logDir := filepath.Join(maeDir, "logs")

@@ -31,6 +31,9 @@ var rootCmd = &cobra.Command{
 
 func init() {
 	rootCmd.PersistentFlags().BoolVar(&noColor, "no-color", false, "Disable colored output")
+
+	rootCmd.AddCommand(runCmd)
+	rootCmd.AddCommand(newChatsCmd(openStore))
 }
 
 func Execute(ctx context.Context) {
