@@ -18,9 +18,6 @@ const (
 	toolCallTimeout = 2 * time.Minute
 )
 
-var errStreamClosed = errors.New("stream closed, aborting task")
-var errUserRejected = errors.New("user rejected this action")
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Agent: type, constructor, setters
 // ─────────────────────────────────────────────────────────────────────────────
@@ -208,7 +205,7 @@ func (a *Agent) runToolCalls(ctx context.Context, sess *tools.Session, calls []t
 			return out, progressed, err
 		}
 		if err != nil {
-			result = "error: " + err.Error()
+			result = FormatToolError(err.Error())
 		}
 		result = truncate(result)
 
@@ -245,7 +242,7 @@ func (a *Agent) executeTool(ctx context.Context, sess *tools.Session, call tools
 		}
 	}
 
-	// NOW announce that the tool is running (fires onStep AFTER approval is secured)
+	// Announce that the tool is running (fires onStep AFTER approval is secured)
 	if !onStep(Step{Type: StepToolCall, Skill: toolName, Content: string(toolArgs)}) {
 		return "", errStreamClosed
 	}
