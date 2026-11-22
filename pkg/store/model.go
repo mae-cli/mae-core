@@ -8,7 +8,7 @@ import (
 	"github.com/mae-cli/mae-core/pkg/models"
 )
 
-// UpsertModel inserts or updates a model entry in the master model registry.
+// Inserts or updates a model entry in the master model registry
 func (s *Store) UpsertModel(ctx context.Context, modelID string, family string, category agent.IntentCategory, maxCtx int64, capsJSON string) (*models.Model, error) {
 	query := `
 		INSERT INTO models (

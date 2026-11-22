@@ -7,13 +7,13 @@ import (
 	"github.com/mae-cli/mae-core/pkg/tools"
 )
 
-// Read-only, side-effect-free. Safe for casual chat.
+// Read-only, side-effect-free. Safe for casual chat
 var ChatSafeTools = []string{
 	tools.NameGetTime, tools.NameListDir, tools.NameReadFile, tools.NameGrepSearch,
 }
 
-// Coding route: safe tools plus file changes and sandboxed execution.
-// Excludes shell_exec, which stays out of every route until the planner exists.
+// Coding route: safe tools plus file changes and sandboxed execution
+// Excludes shell_exec, which stays out of every route until the planner exists
 var CoderTools = append(
 	append([]string{}, ChatSafeTools...),
 	tools.NameCreateDir, tools.NameWriteFile, tools.NameReplaceInFile,
@@ -33,7 +33,7 @@ const (
 	RoleSummariser = "summariser"
 )
 
-// Checks if a model has the necessary capabilities to act in a specific agent role.
+// Checks if a model has the necessary capabilities to act in a specific agent role
 func SupportsRole(m *node.ModelInfo, role string) bool {
 	if m.IsEmbedding {
 		return role == RoleEmbedding
@@ -45,8 +45,8 @@ func SupportsRole(m *node.ModelInfo, role string) bool {
 
 	switch role {
 	case RoleChat, RoleClassifier, RoleSummariser:
-		// General text understanding/generation roles.
-		// Thinking models are capable, though they may add latency if thinking cannot be disabled.
+		// General text understanding/generation roles
+		// Thinking models are capable, though they may add latency if thinking cannot be disabled
 		return true
 
 	case RoleCoder:

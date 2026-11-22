@@ -74,7 +74,6 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 	toolCfg := cfg
 	switch {
 	case t.Workdir != "":
-		// explicit: relative to the configured root, as before
 		root := filepath.Join(cfg.AllowedRoot, tools.SanitizeSlug(t.Workdir))
 		if err := tools.EnsureWorkdir(stream.Context(), root); err != nil {
 			return fmt.Errorf("prepare workdir: %w", err)

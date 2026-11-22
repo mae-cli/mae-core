@@ -12,7 +12,7 @@ const chatToolRules = `
 	When the user asks for something one of your tools can provide, call that tool, then answer using its result.
 `
 
-// Use a fetch-style tool (e.g. an MCP server's "<server>__fetch") when it has one.
+// Use a fetch-style tool (e.g. an MCP server's "<server>__fetch") when it has one
 const webToolHint = `
 	Web access:
 	- Code run via '` + tools.NameRunCode + `' has no network, but that does not limit your other tools.

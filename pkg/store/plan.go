@@ -8,7 +8,7 @@ import (
 	"github.com/mae-cli/mae-core/pkg/models"
 )
 
-// Insert a plan and all its steps atomically.
+// Insert a plan and all its steps atomically
 func (s *Store) CreatePlan(ctx context.Context, p models.Plan, steps []models.PlanStep) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -35,7 +35,7 @@ func (s *Store) CreatePlan(ctx context.Context, p models.Plan, steps []models.Pl
 	return tx.Commit()
 }
 
-// Return all steps of a plan in planner order.
+// Return all steps of a plan in planner order
 func (s *Store) ListSteps(ctx context.Context, planID string) ([]models.PlanStep, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, plan_id, position, goal, role, allowed_tools, depends_on,
@@ -78,7 +78,7 @@ func (s *Store) MarkStepDone(ctx context.Context, planID, stepID, result string)
 	return err
 }
 
-// Record the error. status is StepFailed, or StepPending when retrying.
+// Record the error. status is StepFailed, or StepPending when retrying
 func (s *Store) MarkStepFailed(ctx context.Context, planID, stepID, status, errMsg string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE plan_steps SET status = ?, error = ?, finished_at = CURRENT_TIMESTAMP
@@ -102,7 +102,7 @@ func (s *Store) SetPlanStatus(ctx context.Context, planID, status, errMsg string
 }
 
 // Run once at manager startup: steps left 'running' by a
-// crash go back to 'pending', and their plans back to 'pending' so they can resume.
+// crash go back to 'pending', and their plans back to 'pending' so they can resume
 func (s *Store) ResetStuckPlans(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx,
 		`UPDATE plan_steps SET status = 'pending' WHERE status = 'running'`); err != nil {

@@ -16,7 +16,7 @@ func (s *Store) CreateTask(ctx context.Context, id, convID, goal, kind string) e
 	return err
 }
 
-// UpdateTaskPlacement records the latest node and model (called as chunks arrive).
+// Records the latest node and model (called as chunks arrive).
 func (s *Store) UpdateTaskPlacement(ctx context.Context, id, model, nodeID string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE tasks SET model = CASE WHEN ? != '' THEN ? ELSE model END,
@@ -72,7 +72,7 @@ func (s *Store) ListTasks(ctx context.Context, convID string, limit int) ([]mode
 	return out, rows.Err()
 }
 
-// InterruptRunningTasks runs once at manager startup.
+// Runs once at manager startup.
 func (s *Store) InterruptRunningTasks(ctx context.Context) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE tasks SET status = 'failed', error = 'interrupted by restart',
@@ -81,7 +81,7 @@ func (s *Store) InterruptRunningTasks(ctx context.Context) error {
 	return err
 }
 
-// Store the final step snapshot for a task.
+// The final step snapshot for a task.
 func (s *Store) SaveTaskSteps(ctx context.Context, taskID string, steps any) error {
 	b, err := json.Marshal(steps)
 	if err != nil {

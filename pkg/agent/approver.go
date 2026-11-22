@@ -17,7 +17,7 @@ type ApprovalRequest struct {
 	Args     string // stringified args, for display
 }
 
-// Used by task executors to request decisions.
+// Used by task executors to request decisions
 type Approver interface {
 	Approve(ctx context.Context, req ApprovalRequest) (Decision, error)
 }
@@ -28,7 +28,7 @@ func (DenyApprover) Approve(ctx context.Context, req ApprovalRequest) (Decision,
 	return Rejected, nil
 }
 
-// Is implemented by approvers that support external resolution (e.g., WSApprover).
+// Is implemented by approvers that support external resolution (e.g., WSApprover)
 type Resolver interface {
 	Resolve(reqID string, decision Decision)
 }

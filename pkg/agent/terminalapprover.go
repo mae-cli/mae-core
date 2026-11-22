@@ -14,7 +14,7 @@ import (
 )
 
 // Asks for approval through a terminal and, optionally,
-// a remote channel. It fails closed on EOF or read errors.
+// a remote channel. It fails closed on EOF or read errors
 type TerminalApprover struct {
 	mu     sync.Mutex
 	in     *bufio.Reader
@@ -42,7 +42,7 @@ func NewTerminalApprover(in *bufio.Reader, out io.Writer) *TerminalApprover {
 }
 
 // Delivers a remote decision for a pending request.
-// Remote answers can approve once or reject, never "always".
+// Remote answers can approve once or reject, never "always"
 func (a *TerminalApprover) Resolve(token, decision string) bool {
 	a.pmu.Lock()
 	ch, ok := a.pending[token]
