@@ -71,31 +71,6 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 	model := t.Model
 	log.Printf("executing task: '%s' on model: %s\n", t.Goal, model)
 
-	toolCfg := cfg
-	switch {
-	case t.Workdir != "":
-		root := filepath.Join(cfg.AllowedRoot, tools.SanitizeSlug(t.Workdir))
-		if err := tools.EnsureWorkdir(stream.Context(), root); err != nil {
-			return fmt.Errorf("prepare workdir: %w", err)
-		}
-		toolCfg.AllowedRoot = root
-	default:
-		// default: an isolated per-conversation workspace, never the user's repo
-		key := t.WorkspaceKey
-		if key == "" {
-			key = t.ID
-		}
-		maeDir, err := config.GetMaeDir()
-		if err != nil {
-			return fmt.Errorf("workspace: %w", err)
-		}
-		root := filepath.Join(maeDir, "workspaces", tools.SanitizeSlug(key))
-		if err := tools.EnsureWorkdir(stream.Context(), root); err != nil {
-			return fmt.Errorf("prepare workspace: %w", err)
-		}
-		toolCfg.AllowedRoot = root
-	}
-
 	effectiveScope := t.ToolScope
 	if effectiveScope == tools.ToolScopeUnspecified {
 		if roleCfg, ok := agent.RoleConfigs[role]; ok {
@@ -111,6 +86,20 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 		activeTools = t.AllowedTools
 	default: // ToolScopeNone and anything unknown
 		activeTools = nil
+	}
+
+	// Only tasks that can touch the filesystem get a workspace. Classify, plan
+	// and chat turns create nothing on disk.
+	toolCfg := cfg
+	if len(activeTools) > 0 {
+		root, err := workspaceRoot(cfg, t)
+		if err != nil {
+			return err
+		}
+		if err := tools.EnsureWorkdir(stream.Context(), root); err != nil {
+			return fmt.Errorf("prepare workspace: %w", err)
+		}
+		toolCfg.AllowedRoot = root
 	}
 
 	a := agent.New(ollamaClient, model, role, node.DefaultTools(toolCfg, mcpTools...), approver)
@@ -193,6 +182,13 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 
 	history := t.History
 	result, _, err := a.Run(stream.Context(), history, t.Goal, activeTools, onStep)
+
+	if err != nil {
+		if !sendFailed {
+			_ = stream.Send(&Chunk{Error: err.Error(), Done: true, Model: model, NodeID: nodeID, TaskID: t.ID})
+		}
+		return err
+	}
 	if t.Type == TypeExecuteStep && lastToolErr != "" {
 		msg := "step ended after a failed tool call: " + truncateRunes(lastToolErr, 400)
 		if !sendFailed {
@@ -201,14 +197,18 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 		return errors.New(msg)
 	}
 
-	if err != nil {
-		if !sendFailed {
-			_ = stream.Send(&Chunk{Error: err.Error(), Done: true, Model: model, NodeID: nodeID, TaskID: t.ID})
-		}
-		return err
-	}
-
 	return stream.Send(&Chunk{Type: ChunkAnswer, Content: result, Done: true, Model: model, NodeID: nodeID, TaskID: t.ID})
+}
+
+// workspaceRoot returns the per-conversation workspace for a task. A task that
+// needs tools but has no conversation key is a bug in the orchestrator, so it
+// fails loudly instead of inventing a directory.
+func workspaceRoot(cfg node.NodeConfig, t *Spec) (string, error) {
+	slug := tools.SanitizeSlug(t.WorkspaceKey)
+	if slug == "" {
+		return "", fmt.Errorf("task %s needs tools but has no WorkspaceKey", t.ID)
+	}
+	return filepath.Join(cfg.AllowedRoot, slug), nil
 }
 
 func truncateRunes(s string, max int) string {

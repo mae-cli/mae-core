@@ -18,7 +18,7 @@ import (
 // -----------------------------------------------------------------------------
 
 const (
-	defaultNumCtx  = 8192 * 4
+	defaultNumCtx  = 8192 * 2
 	OllamaEndpoint = "http://localhost:11434"
 )
 
@@ -33,8 +33,8 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		NumParallel:     1,
-		MaxLoadedModels: 1,
+		NumParallel:     3,
+		MaxLoadedModels: 3,
 		FlashAttention:  true,
 		KVCacheType:     "q8_0",
 		ContextLength:   defaultNumCtx,

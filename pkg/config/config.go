@@ -5,7 +5,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strconv"
 )
 
 type Config struct {
@@ -18,11 +17,12 @@ type Config struct {
 	AllowedRoot  string
 	MCPServers   []MCPServerSpec
 	NoColor      bool     // defaults to false
-	ListenAddr   string   // default "127.0.0.1:" + Port
 	AllowedHosts []string // extra Host values, e.g. "mae-box.lan:8080"
 	AuthToken    string   // required if ListenAddr is not loopback
 }
 
+// Initializes ~/.mae directories and resolves runtime configuration
+// from environment variables, ~/.mae/config.json, and built-in defaults.
 func InitConfig() (Config, error) {
 	maeDir, err := GetMaeDir()
 	if err != nil {
@@ -33,31 +33,14 @@ func InitConfig() (Config, error) {
 	dbPath := filepath.Join(maeDir, "data", "mae.sqlite")
 	secretsPath := filepath.Join(maeDir, "secrets.json")
 
-	// Load ~/.mae/config.json (missing file is fine; defaults apply)
+	// Missing config.json is expected on first run; defaults apply.
 	fileCfg, err := loadConfigFile(configPath)
 	if err != nil && !os.IsNotExist(err) {
 		log.Printf("Warning loading config.json: %v", err)
 	}
 
-	// Port precedence: API_PORT env -> config.json -> "8080"
-	port := os.Getenv("API_PORT")
-	if port == "" {
-		if fileCfg.Port > 0 {
-			port = strconv.Itoa(fileCfg.Port)
-		} else {
-			port = "8080"
-		}
-	}
-
-	// NoColor precedence: NO_COLOR / MAE_NO_COLOR env -> config.json (defaults to false)
-	noColor := fileCfg.NoColor ||
-		os.Getenv("NO_COLOR") != "" ||
-		os.Getenv("MAE_NO_COLOR") != ""
-
-	// TODO: implement
-	// Load secrets from ~/.mae/secrets.json
-	_, err = loadSecrets(secretsPath)
-	if err != nil {
+	// TODO: implement secrets consumption once wired into runtime services.
+	if _, err := loadSecrets(secretsPath); err != nil {
 		log.Printf("Warning loading secrets: %v", err)
 	}
 
@@ -66,24 +49,44 @@ func InitConfig() (Config, error) {
 		ConfigPath:  configPath,
 		DBPath:      dbPath,
 		SecretsPath: secretsPath,
-		Port:        port,
-		AllowedRoot: fileCfg.AllowedRoot,
+		AllowedRoot: resolveAllowedRoot(maeDir, fileCfg.AllowedRoot),
 		MCPServers:  fileCfg.MCPServers,
-		NoColor:     noColor,
+		NoColor:     resolveNoColor(fileCfg.NoColor),
 	}, nil
 }
 
+// Ensures ~/.mae and its standard subdirectories exist and returns the path.
 func GetMaeDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve user home directory: %w", err)
 	}
-	maeDir := filepath.Join(home, ".mae")
 
-	for _, sub := range []string{"", "data", "logs"} {
+	maeDir := filepath.Join(home, ".mae")
+	for _, sub := range []string{"", "data", "logs", "workspaces"} {
 		if err := os.MkdirAll(filepath.Join(maeDir, sub), 0o755); err != nil {
 			return "", fmt.Errorf("failed to create directory %s: %w", sub, err)
 		}
 	}
+
 	return maeDir, nil
+}
+
+// Precedence: MAE_ALLOWED_ROOT env -> config.json -> <maeDir>/workspaces.
+func resolveAllowedRoot(maeDir, fileRoot string) string {
+	root := os.Getenv("MAE_ALLOWED_ROOT")
+	if root == "" {
+		root = fileRoot
+	}
+	if root == "" {
+		root = filepath.Join(maeDir, "workspaces")
+	}
+	return filepath.Clean(root)
+}
+
+// Precedence: NO_COLOR / MAE_NO_COLOR env -> config.json -> false.
+func resolveNoColor(fileNoColor bool) bool {
+	return fileNoColor ||
+		os.Getenv("NO_COLOR") != "" ||
+		os.Getenv("MAE_NO_COLOR") != ""
 }

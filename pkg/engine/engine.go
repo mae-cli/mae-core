@@ -270,7 +270,7 @@ func (e *Engine) consume(parentID string, ph phaseSpec, stream dispatch.RecvStre
 	reg := e.registry
 	nodeID := ph.NodeID()
 
-	loads := map[string]string{} // model -> open load step ID
+	loads := map[string]string{}
 
 	phase := reg.BeginStep(parentID, task.Step{
 		Type: task.StepPhase, Name: ph.Name, Input: ph.Input, NodeID: nodeID, Model: ph.Model,

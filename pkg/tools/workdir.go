@@ -10,7 +10,7 @@ import (
 
 var slugRe = regexp.MustCompile(`[^a-z0-9._-]+`)
 
-// SanitizeSlug makes a folder name safe: no separators, no "..", bounded length.
+// Makes a folder name safe: no separators, no "..", bounded length.
 func SanitizeSlug(s string) string {
 	s = slugRe.ReplaceAllString(strings.ToLower(strings.TrimSpace(s)), "-")
 	s = strings.Trim(s, "-.")
@@ -20,7 +20,7 @@ func SanitizeSlug(s string) string {
 	return s
 }
 
-// EnsureWorkdir creates the folder, and on first creation makes it a git repo
+// Creates the folder, and on first creation makes it a git repo
 // with a .gitignore. Git failures are non-fatal: the git tools also call ensureRepo.
 func EnsureWorkdir(ctx context.Context, root string) error {
 	if err := os.MkdirAll(root, 0o755); err != nil {

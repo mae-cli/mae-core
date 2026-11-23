@@ -85,13 +85,13 @@ func (c *Client) ChatThink(ctx context.Context, modelName string, messages []Cha
 		opts = &chatOptions{NumCtx: defaultNumCtx}
 	}
 	req := chatRequest{
-		Model:     modelName,
-		Messages:  messages,
-		Tools:     tools,
-		Stream:    false,
-		Think:     think,
-		Options:   opts,
-		KeepAlive: "5m",
+		Model:    modelName,
+		Messages: messages,
+		Tools:    tools,
+		Stream:   false,
+		Think:    think,
+		Options:  opts,
+		// KeepAlive: "5m",
 	}
 	resp, err := post[chatRequest, chatResponse](c, ctx, "/api/chat", req)
 	if err != nil {

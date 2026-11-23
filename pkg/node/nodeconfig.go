@@ -13,34 +13,48 @@ const ManagerNodeID = "__manager__"
 
 type NodeConfig struct {
 	AllowedRoot string                 `json:"allowed_root"`
-	Port        int                    `json:"port"`
 	MCPServers  []config.MCPServerSpec `json:"mcp_servers,omitempty"`
 }
 
-func defaultNodeConfig(maeDir string) NodeConfig {
+func defaultNodeConfig() NodeConfig {
 	return NodeConfig{
-		AllowedRoot: filepath.Join(maeDir, "workspace"),
-		Port:        50051,
+		// AllowedRoot is inherited from global config unless overridden.
 		// No MCP servers by default: opt-in only.
 	}
 }
 
+// FromConfig builds the node view from the resolved process config.
+func FromConfig(c config.Config) NodeConfig {
+	return NodeConfig{
+		AllowedRoot: c.AllowedRoot,
+		MCPServers:  c.MCPServers,
+	}
+}
+
 // Reads config.json from the provided maeDir, creating it with
-// defaults on first run. This manages per-machine identity (model, workspace root).
+// defaults on first run and inheriting AllowedRoot from global config when unset.
 func LoadNodeConfig(maeDir string) (NodeConfig, error) {
-	configPath := filepath.Join(maeDir, "config.json")
+	baseCfg, err := config.InitConfig()
+	if err != nil {
+		return NodeConfig{}, fmt.Errorf("init global config: %w", err)
+	}
+	return loadNodeConfigWithBase(baseCfg)
+}
+
+func loadNodeConfigWithBase(baseCfg config.Config) (NodeConfig, error) {
+	configPath := filepath.Join(baseCfg.MaeDir, "config.json")
 	data, err := os.ReadFile(configPath)
 
 	if os.IsNotExist(err) {
-		cfg := defaultNodeConfig(maeDir)
-		if err := os.MkdirAll(cfg.AllowedRoot, 0o755); err != nil {
-			return NodeConfig{}, fmt.Errorf("create workspace: %w", err)
+		cfg := defaultNodeConfig()
+		b, err := json.MarshalIndent(cfg, "", "  ")
+		if err != nil {
+			return NodeConfig{}, fmt.Errorf("marshal default config: %w", err)
 		}
-		b, _ := json.MarshalIndent(cfg, "", "  ")
 		if err := os.WriteFile(configPath, b, 0o644); err != nil {
 			return NodeConfig{}, fmt.Errorf("write default config: %w", err)
 		}
-		return cfg, nil
+		return finalizeNodeConfig(cfg, baseCfg)
 	}
 	if err != nil {
 		return NodeConfig{}, fmt.Errorf("read config: %w", err)
@@ -49,6 +63,22 @@ func LoadNodeConfig(maeDir string) (NodeConfig, error) {
 	var cfg NodeConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return NodeConfig{}, fmt.Errorf("parse config: %w", err)
+	}
+
+	return finalizeNodeConfig(cfg, baseCfg)
+}
+
+func finalizeNodeConfig(cfg NodeConfig, baseCfg config.Config) (NodeConfig, error) {
+	if cfg.AllowedRoot == "" {
+		cfg.AllowedRoot = baseCfg.AllowedRoot
+	}
+	if cfg.AllowedRoot == "" {
+		cfg.AllowedRoot = filepath.Join(baseCfg.MaeDir, "workspaces")
+	}
+	cfg.AllowedRoot = filepath.Clean(cfg.AllowedRoot)
+
+	if err := os.MkdirAll(cfg.AllowedRoot, 0o755); err != nil {
+		return NodeConfig{}, fmt.Errorf("create root workspace: %w", err)
 	}
 	return cfg, nil
 }

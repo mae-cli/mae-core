@@ -36,7 +36,7 @@ func runGit(ctx context.Context, root string, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
-// subcommand skips leading "-c key=value" pairs so errors name the real command.
+// Skips leading "-c key=value" pairs so errors name the real command.
 func subcommand(args []string) string {
 	for i := 0; i < len(args); i++ {
 		if args[i] == "-c" {
@@ -48,7 +48,7 @@ func subcommand(args []string) string {
 	return "?"
 }
 
-// ensureRepo makes root its own repository if it isn't one yet. It checks for
+// Makes root its own repository if it isn't one yet. It checks for
 // root/.git directly, because rev-parse would also say "yes" when root merely
 // sits inside some parent repository.
 func ensureRepo(ctx context.Context, root string) error {
@@ -68,7 +68,7 @@ func ensureRepo(ctx context.Context, root string) error {
 	return nil
 }
 
-// gitTool lets all four share one implementation of the Tool interface.
+// Lets all four share one implementation of the Tool interface.
 type gitTool struct {
 	name, desc  string
 	schema      string
