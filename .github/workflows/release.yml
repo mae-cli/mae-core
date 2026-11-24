@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  # Segment of the official gVisor release bucket used for the embedded
+  # runsc binary: .../release/<GVISOR_RELEASE>/<arch>/runsc
+  GVISOR_RELEASE: latest
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64, gvisor-arch: x86_64 }
+          - { goos: linux, goarch: arm64, gvisor-arch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # The real gVisor runsc is embedded into the binary (pkg/tools/runner.go).
+      # The tar must contain runsc at its root; ensureGvisorExtracted unpacks it
+      # and expects <dir>/runsc.
+      - name: Fetch and pack embedded gVisor runsc
+        run: |
+          mkdir -p .gvisor pkg/tools/assets
+          curl -fsSL "https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE}/${{ matrix.gvisor-arch }}/runsc" -o .gvisor/runsc
+          chmod +x .gvisor/runsc
+          tar --zstd -cf pkg/tools/assets/gvisor.tar.zstd -C .gvisor runsc
+
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p dist
+          go build -ldflags "-X github.com/mae-cli/mae-core/pkg/config.Version=${{ github.ref_name }}" \
+            -o "dist/mae-${{ matrix.goos }}-${{ matrix.goarch }}" ./cmd/mae
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mae-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/mae-*
+          retention-days: 5
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: mae-*
+          merge-multiple: true
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "${{ github.ref_name }}" dist/mae-* --title "${{ github.ref_name }}" --notes "Automated mae-core release (${{ github.ref_name }})"
