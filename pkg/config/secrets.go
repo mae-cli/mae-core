@@ -10,6 +10,11 @@ import (
 type Secrets struct{}
 
 func loadSecrets(path string) (Secrets, error) {
+	// secrets.json must not be accessible by group/others at all (e.g. 0644).
+	if err := checkFilePerms(path, 0o077, "accessible by group or others"); err != nil {
+		return Secrets{}, err
+	}
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {

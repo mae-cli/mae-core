@@ -1,0 +1,87 @@
+package engine
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/mae-cli/mae-core/pkg/agent"
+	"github.com/mae-cli/mae-core/pkg/models"
+)
+
+func TestClipText(t *testing.T) {
+	if got := clipText("short", 10); got != "short" {
+		t.Fatalf("clipText short = %q", got)
+	}
+	long := strings.Repeat("x", 100)
+	got := clipText(long, 10)
+	if !strings.HasPrefix(got, strings.Repeat("x", 10)) || !strings.Contains(got, "…[truncated]") {
+		t.Fatalf("clipText long = %q", got)
+	}
+}
+
+func TestClipRunes(t *testing.T) {
+	s := strings.Repeat("é", 10) // 2 bytes per rune
+	if got := clipRunes(s, 20); got != s {
+		t.Fatalf("clipRunes within limit changed string: %q", got)
+	}
+	got := clipRunes(s, 3)
+	if got != "ééé…" {
+		t.Fatalf("clipRunes = %q, want ééé…", got)
+	}
+}
+
+func TestStepPrompt(t *testing.T) {
+	byID := map[string]models.PlanStep{
+		"a": {ID: "a", Result: "result of a"},
+	}
+	st := models.PlanStep{ID: "b", Goal: "do b", DependsOn: []string{"a"}}
+	p := stepPrompt(st, byID)
+	if !strings.Contains(p, "[a] result of a") || !strings.Contains(p, "Your task: do b") {
+		t.Fatalf("prompt = %q", p)
+	}
+
+	// A step never sees the original request: only its own goal + dep results.
+	stNoDeps := models.PlanStep{ID: "c", Goal: "solo"}
+	p = stepPrompt(stNoDeps, byID)
+	if p != "Your task: solo" {
+		t.Fatalf("prompt = %q", p)
+	}
+}
+
+func TestStepPromptClipsDepResults(t *testing.T) {
+	big := strings.Repeat("r", maxDepResultChars+500)
+	byID := map[string]models.PlanStep{"a": {ID: "a", Result: big}}
+	st := models.PlanStep{ID: "b", Goal: "g", DependsOn: []string{"a"}}
+	p := stepPrompt(st, byID)
+	if !strings.Contains(p, "…[truncated]") {
+		t.Fatalf("dep result not clipped, len=%d", len(p))
+	}
+	if !utf8.ValidString(p) {
+		t.Fatal("prompt is not valid UTF-8")
+	}
+}
+
+func TestStepRequirements(t *testing.T) {
+	st := models.PlanStep{ID: "s", Role: agent.RoleCoder, AllowedTools: []string{"fs__read", "fs__*", "read_file"}}
+	req := stepRequirements(st)
+	if !req.NeedsTools {
+		t.Error("NeedsTools should be true when tools are allowed")
+	}
+	if !req.PreferCapable {
+		t.Error("coder steps should prefer capable models")
+	}
+	// exact MCP names become required; globs must not
+	if len(req.RequiredTools) != 1 || req.RequiredTools[0] != "fs__read" {
+		t.Errorf("RequiredTools = %v, want [fs__read]", req.RequiredTools)
+	}
+
+	st = models.PlanStep{ID: "s", Role: agent.RoleChat}
+	req = stepRequirements(st)
+	if req.NeedsTools {
+		t.Error("NeedsTools should be false with no tools")
+	}
+	if !req.PreferLight || req.PreferCapable {
+		t.Errorf("chat steps should prefer light: %+v", req)
+	}
+}

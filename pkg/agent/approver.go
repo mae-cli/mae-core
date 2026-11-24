@@ -13,8 +13,9 @@ const (
 )
 
 type ApprovalRequest struct {
-	ToolName string
-	Args     string // stringified args, for display
+	ToolName    string
+	Args        string // stringified args, for display
+	Destructive bool   // true => "always" must never be offered or granted (fail closed)
 }
 
 // Used by task executors to request decisions

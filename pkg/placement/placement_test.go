@@ -1,0 +1,186 @@
+package placement
+
+import (
+	"testing"
+
+	"github.com/mae-cli/mae-core/pkg/node"
+	"github.com/mae-cli/mae-core/pkg/task"
+)
+
+func mkNode(id string, ollamaReady bool, vramTotal, vramUsed uint64, tools []string, models ...*node.ModelInfo) *node.Node {
+	return &node.Node{
+		ID: id,
+		Snapshot: &node.Snapshot{
+			OllamaReady:     ollamaReady,
+			VramTotalMb:     vramTotal,
+			VramUsedMb:      vramUsed,
+			ToolNames:       tools,
+			AvailableModels: models,
+		},
+	}
+}
+
+func mkModel(name string, params, quant string, vram uint64) *node.ModelInfo {
+	return &node.ModelInfo{
+		Name:   name,
+		Params: params,
+		Quant:  quant,
+		Status: node.ModelLoaded,
+		VramMb: vram,
+	}
+}
+
+func TestPickNoNodes(t *testing.T) {
+	res := Pick(nil, task.StepRequirements{}, nil)
+	if res.Reason != NoNodesOnline {
+		t.Fatalf("reason = %v, want NoNodesOnline", res.Reason)
+	}
+	res = Pick([]*node.Node{mkNode("n1", false, 0, 0, nil, mkModel("m", "7B", "Q4_K_M", 0))}, task.StepRequirements{}, nil)
+	if res.Reason != NoNodesOnline {
+		t.Fatalf("ollama not ready: reason = %v, want NoNodesOnline", res.Reason)
+	}
+}
+
+func TestPickRequiredTools(t *testing.T) {
+	n := mkNode("n1", true, 0, 0, []string{"read_file"}, mkModel("m", "7B", "Q4_K_M", 0))
+	res := Pick([]*node.Node{n}, task.StepRequirements{RequiredTools: []string{"fs__read"}}, nil)
+	if res.Reason != NoMatchingTool {
+		t.Fatalf("reason = %v, want NoMatchingTool", res.Reason)
+	}
+	res = Pick([]*node.Node{n}, task.StepRequirements{RequiredTools: []string{"read_file"}}, nil)
+	if res.Reason != PlacementOK || res.Node == nil || res.ModelName != "m" {
+		t.Fatalf("res = %+v", res)
+	}
+}
+
+func TestPickNeedsGPUSkipsCPUOnlyNode(t *testing.T) {
+	n := mkNode("n1", true, 0, 0, nil, mkModel("m", "70B", "Q4_K_M", 0))
+	res := Pick([]*node.Node{n}, task.StepRequirements{NeedsGPU: true}, nil)
+	if res.Reason == PlacementOK {
+		t.Fatal("CPU-only node must not satisfy NeedsGPU")
+	}
+}
+
+func TestPickPrefersSmallerModelWhenLight(t *testing.T) {
+	small := mkModel("small:1b", "1B", "Q4_K_M", 700)
+	big := mkModel("big:70b", "70B", "Q4_K_M", 40000)
+	n := mkNode("n1", true, 0, 0, nil, big, small) // map order irrelevant
+	res := Pick([]*node.Node{n}, task.StepRequirements{PreferLight: true}, nil)
+	if res.ModelName != "small:1b" {
+		t.Fatalf("PreferLight picked %q, want small:1b", res.ModelName)
+	}
+}
+
+func TestPickPrefersLargerModelWhenCapable(t *testing.T) {
+	small := mkModel("small:1b", "1B", "Q4_K_M", 700)
+	big := mkModel("big:70b", "70B", "Q4_K_M", 40000)
+	n := mkNode("n1", true, 0, 0, nil, small, big)
+	res := Pick([]*node.Node{n}, task.StepRequirements{PreferCapable: true}, nil)
+	if res.ModelName != "big:70b" {
+		t.Fatalf("PreferCapable picked %q, want big:70b", res.ModelName)
+	}
+}
+
+func TestPickWarmModelWins(t *testing.T) {
+	cold := mkModel("cold:7b", "7B", "Q4_K_M", 0)
+	cold.Status = node.ModelAvailable
+	warm := mkModel("warm:7b", "7B", "Q4_K_M", 4000)
+
+	coldNode := mkNode("n-cold", true, 0, 0, nil, cold)
+	warmNode := mkNode("n-warm", true, 0, 0, nil, warm)
+	warmNode.Snapshot.LoadedModels = []*node.ModelInfo{warm}
+
+	res := Pick([]*node.Node{coldNode, warmNode}, task.StepRequirements{}, nil)
+	if res.Node.ID != "n-warm" {
+		t.Fatalf("picked %s, want warm node n-warm", res.Node.ID)
+	}
+}
+
+func TestPickTieBreakByNodeID(t *testing.T) {
+	m := func() *node.ModelInfo { return mkModel("m:7b", "7B", "Q4_K_M", 4000) }
+	a := mkNode("aaa", true, 0, 0, nil, m())
+	b := mkNode("bbb", true, 0, 0, nil, m())
+	res := Pick([]*node.Node{b, a}, task.StepRequirements{}, nil)
+	if res.Node.ID != "aaa" {
+		t.Fatalf("tie should go to lowest node ID, got %s", res.Node.ID)
+	}
+}
+
+func TestPickExcludesEmbeddingModels(t *testing.T) {
+	embed := &node.ModelInfo{Name: "nomic-embed", IsEmbedding: true}
+	chat := mkModel("llama3.1", "8B", "Q4_K_M", 0)
+	n := mkNode("n1", true, 0, 0, nil, embed, chat)
+	res := Pick([]*node.Node{n}, task.StepRequirements{}, nil)
+	if res.Reason != PlacementOK || res.ModelName != "llama3.1" {
+		t.Fatalf("res = %+v model=%q", res, res.ModelName)
+	}
+}
+
+func TestPickReturnsClone(t *testing.T) {
+	n := mkNode("n1", true, 0, 0, []string{"read_file"}, mkModel("m", "7B", "Q4_K_M", 0))
+	res := Pick([]*node.Node{n}, task.StepRequirements{}, nil)
+	res.Node.Snapshot.ToolNames[0] = "mutated"
+	res.Node.Snapshot.AvailableModels[0].Name = "mutated"
+	if n.Snapshot.AvailableModels[0].Name == "mutated" {
+		t.Fatal("Pick must return a clone; mutating the result mutated the input")
+	}
+}
+
+func TestHasTools(t *testing.T) {
+	w := &node.Snapshot{ToolNames: []string{"read_file", "fs__read"}}
+	if !HasTools(w, nil) {
+		t.Fatal("empty requirements always pass")
+	}
+	if !HasTools(w, []string{"read_file", "fs__read"}) {
+		t.Fatal("all present should pass")
+	}
+	if HasTools(w, []string{"shell_exec"}) {
+		t.Fatal("missing tool must fail")
+	}
+}
+
+func TestModelFootprintMB(t *testing.T) {
+	if got := ModelFootprintMB(&node.ModelInfo{VramMb: 1234}); got != 1234 {
+		t.Fatalf("reported VRAM should win: %d", got)
+	}
+	// 4B params at Q4 (~0.55) => 4 * 0.55 * 1024 = 2252.8 => 2252
+	if got := ModelFootprintMB(&node.ModelInfo{Params: "4B", Quant: "Q4_K_M"}); got != 2252 {
+		t.Fatalf("estimate = %d, want 2252", got)
+	}
+}
+
+func TestFitsHardware(t *testing.T) {
+	cpuNode := &node.Snapshot{VramTotalMb: 0}
+	if !fitsHardware(cpuNode, &node.ModelInfo{Params: "70B", Quant: "Q8_0"}, true) {
+		t.Fatal("CPU-only nodes always pass")
+	}
+	gpu := &node.Snapshot{VramTotalMb: 16000}
+	fits := &node.ModelInfo{VramMb: 8000} // 8000 <= 16000*0.6=9600
+	if !fitsHardware(gpu, fits, true) {
+		t.Fatal("8GB model should fit a 16GB card leaving room")
+	}
+	tooBig := &node.ModelInfo{VramMb: 12000}
+	if fitsHardware(gpu, tooBig, true) {
+		t.Fatal("12GB model should not fit when leaving room (limit 9.6GB)")
+	}
+	if !fitsHardware(gpu, tooBig, false) {
+		t.Fatal("12GB model fits without leaving room")
+	}
+	// byte-unit guard: a value above 1TB in MB units is treated as bytes
+	huge := &node.ModelInfo{VramMb: 8000 * 1024 * 1024} // 8GB expressed in bytes
+	if !fitsHardware(gpu, huge, false) {
+		t.Fatal("byte-scale value should be normalised to MB and fit")
+	}
+}
+
+func TestGetVRAMFree(t *testing.T) {
+	if got := getVRAMFree(&node.Snapshot{VramTotalMb: 16000, VramUsedMb: 6000}); got != 10000 {
+		t.Fatalf("free = %d", got)
+	}
+	if got := getVRAMFree(&node.Snapshot{VramTotalMb: 0, VramUsedMb: 0}); got != 0 {
+		t.Fatalf("CPU node free = %d, want 0", got)
+	}
+	if got := getVRAMFree(&node.Snapshot{VramTotalMb: 100, VramUsedMb: 200}); got != 0 {
+		t.Fatalf("over-used free = %d, want 0", got)
+	}
+}
