@@ -107,7 +107,13 @@ func (a *TerminalApprover) Approve(ctx context.Context, req ApprovalRequest) (De
 		fmt.Fprintf(a.out, "  args: %s\n", req.Args)
 	}
 
-	fmt.Fprint(a.out, "\n  Allow? [y]es / [n]o / [a]lways this session: ")
+	if req.Destructive {
+		// Never offer "always" for destructive calls: one approval covers
+		// exactly this call, not the tool for the rest of the session.
+		fmt.Fprint(a.out, "\n  Allow? [y]es / [n]o: ")
+	} else {
+		fmt.Fprint(a.out, "\n  Allow? [y]es / [n]o / [a]lways this session: ")
+	}
 
 	line, err := a.in.ReadString('\n')
 	fmt.Fprintln(a.out)
@@ -124,6 +130,9 @@ func (a *TerminalApprover) Approve(ctx context.Context, req ApprovalRequest) (De
 	case "y", "yes":
 		return Approved, nil
 	case "a", "always":
+		if req.Destructive {
+			return Rejected, nil // not offered for destructive tools; fail closed
+		}
 		a.always[req.ToolName] = true
 		return ApprovedAlways, nil
 	case "n", "no":

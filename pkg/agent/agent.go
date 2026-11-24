@@ -237,7 +237,7 @@ func (a *Agent) executeTool(ctx context.Context, sess *tools.Session, call tools
 
 	// If it requires approval, gate it FIRST (blocks here until user types 'y')
 	if tool.Destructive() {
-		if err := a.requireApproval(ctx, toolName, toolArgs); err != nil {
+		if err := a.requireApproval(ctx, toolName, toolArgs, true); err != nil {
 			return "", err
 		}
 	}
@@ -254,8 +254,9 @@ func (a *Agent) executeTool(ctx context.Context, sess *tools.Session, call tools
 }
 
 // Gates a destructive tool behind the approver. It returns nil
-// if the call may proceed.
-func (a *Agent) requireApproval(ctx context.Context, toolName string, toolArgs json.RawMessage) error {
+// if the call may proceed. destructive=true calls are never
+// remembered as "always", regardless of what the approver returns.
+func (a *Agent) requireApproval(ctx context.Context, toolName string, toolArgs json.RawMessage, destructive bool) error {
 	if a.approver == nil {
 		return fmt.Errorf("cannot execute destructive tool %q: no approver available on this node", toolName)
 	}
@@ -266,8 +267,9 @@ func (a *Agent) requireApproval(ctx context.Context, toolName string, toolArgs j
 	// Approval waits on a human, so it uses the run's ctx with no tool timeout.
 	// Args are passed raw; each approver formats them for its own UI.
 	decision, err := a.approver.Approve(ctx, ApprovalRequest{
-		ToolName: toolName,
-		Args:     string(toolArgs),
+		ToolName:    toolName,
+		Args:        string(toolArgs),
+		Destructive: destructive,
 	})
 	if err != nil {
 		return fmt.Errorf("approval request failed: %w", err)
@@ -277,7 +279,11 @@ func (a *Agent) requireApproval(ctx context.Context, toolName string, toolArgs j
 	case Rejected:
 		return errUserRejected
 	case ApprovedAlways:
-		a.alwaysApproved[toolName] = true
+		// "always" must not cover destructive calls (commits, deletes,
+		// shell): only non-destructive tools are remembered.
+		if !destructive {
+			a.alwaysApproved[toolName] = true
+		}
 	}
 	return nil
 }
