@@ -1,10 +1,12 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 )
 
 type Config struct {
@@ -34,14 +36,28 @@ func InitConfig() (Config, error) {
 	secretsPath := filepath.Join(maeDir, "secrets.json")
 
 	// Missing config.json is expected on first run; defaults apply.
+	// Anything else (malformed, unknown keys, future version, unsafe
+	// permissions) is a hard error.
 	fileCfg, err := loadConfigFile(configPath)
-	if err != nil && !os.IsNotExist(err) {
-		log.Printf("Warning loading config.json: %v", err)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			fileCfg = fileConfig{}
+		} else {
+			return Config{}, fmt.Errorf("load config: %w", err)
+		}
 	}
 
 	// TODO: implement secrets consumption once wired into runtime services.
 	if _, err := loadSecrets(secretsPath); err != nil {
+		if errors.Is(err, errUnsafePerms) {
+			return Config{}, err
+		}
 		log.Printf("Warning loading secrets: %v", err)
+	}
+
+	port, err := resolvePort(fileCfg.Server.Port)
+	if err != nil {
+		return Config{}, err
 	}
 
 	return Config{
@@ -49,23 +65,55 @@ func InitConfig() (Config, error) {
 		ConfigPath:  configPath,
 		DBPath:      dbPath,
 		SecretsPath: secretsPath,
+		Port:        port,
 		AllowedRoot: resolveAllowedRoot(maeDir, fileCfg.AllowedRoot),
 		MCPServers:  fileCfg.MCPServers,
 		NoColor:     resolveNoColor(fileCfg.NoColor),
 	}, nil
 }
 
-// Ensures ~/.mae and its standard subdirectories exist and returns the path.
+// Precedence: MAE_PORT env -> API_PORT env -> config.json server.port.
+// The result is a string port, validated to 1-65535; empty means "unset".
+func resolvePort(filePort int) (string, error) {
+	port := os.Getenv("MAE_PORT")
+	if port == "" {
+		port = os.Getenv("API_PORT")
+	}
+	if port == "" && filePort != 0 {
+		port = strconv.Itoa(filePort)
+	}
+	if port == "" {
+		return "", nil
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return "", fmt.Errorf("invalid port %q: must be a number between 1 and 65535", port)
+	}
+	return port, nil
+}
+
+// Ensures the mae root and its standard subdirectories exist with 0700,
+// and returns the root path. MAE_HOME overrides ~/.mae but must be absolute.
 func GetMaeDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("cannot resolve user home directory: %w", err)
+	maeDir := os.Getenv("MAE_HOME")
+	if maeDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("cannot resolve user home directory: %w", err)
+		}
+		maeDir = filepath.Join(home, ".mae")
+	} else if !filepath.IsAbs(maeDir) {
+		return "", fmt.Errorf("MAE_HOME must be an absolute path, got %q", maeDir)
 	}
 
-	maeDir := filepath.Join(home, ".mae")
 	for _, sub := range []string{"", "data", "logs", "workspaces"} {
-		if err := os.MkdirAll(filepath.Join(maeDir, sub), 0o755); err != nil {
-			return "", fmt.Errorf("failed to create directory %s: %w", sub, err)
+		dir := filepath.Join(maeDir, sub)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", fmt.Errorf("failed to create directory %s: %w", dir, err)
+		}
+		// Tighten pre-existing dirs: older installs were created 0755.
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return "", fmt.Errorf("failed to restrict permissions on %s: %w", dir, err)
 		}
 	}
 

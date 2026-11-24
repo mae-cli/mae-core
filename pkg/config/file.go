@@ -1,28 +1,74 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 )
 
-// Maps directly to ~/.mae/config.json
+// currentConfigVersion is the highest config.json schema version this build understands.
+// A config file with a higher version is rejected instead of silently misparsed.
+const currentConfigVersion = 1
+
+// errUnsafePerms marks files whose mode bits leak access to group/others.
+// InitConfig treats it as a hard error (fail closed), unlike parse warnings.
+var errUnsafePerms = errors.New("unsafe file permissions")
+
+// Maps directly to ~/.mae/config.json. Decoding is strict:
+// unknown keys, trailing data and future versions are all errors.
 type fileConfig struct {
-	AllowedRoot string          `json:"allowed_root"`
-	Port        int             `json:"port"`
-	NoColor     bool            `json:"no_color"`
-	MCPServers  []MCPServerSpec `json:"mcp_servers"`
+	Version     int             `json:"version,omitempty"`
+	Server      serverConfig    `json:"server"`
+	AllowedRoot string          `json:"allowed_root,omitempty"`
+	NoColor     bool            `json:"no_color,omitempty"`
+	MCPServers  []MCPServerSpec `json:"mcp_servers,omitempty"`
+}
+
+type serverConfig struct {
+	Port int `json:"port,omitempty"`
+}
+
+// checkFilePerms fails closed if an existing file has any of the forbidden
+// mode bits set. A missing file is fine (nil).
+func checkFilePerms(path string, forbidden os.FileMode, why string) error {
+	fi, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("stat %s: %w", path, err)
+	}
+	if perm := fi.Mode().Perm(); perm&forbidden != 0 {
+		return fmt.Errorf("%w: %s is %04o, must not be %s", errUnsafePerms, path, perm, why)
+	}
+	return nil
 }
 
 func loadConfigFile(path string) (fileConfig, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
+	// config.json must not be writable by group/others (e.g. 0666).
+	if err := checkFilePerms(path, 0o022, "writable by group or others"); err != nil {
 		return fileConfig{}, err
 	}
 
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fileConfig{}, err // os.ErrNotExist is handled by the caller as "defaults"
+	}
+
 	var cfg fileConfig
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields() // rejects legacy flat keys and typos like {"prot": ...}
+	if err := dec.Decode(&cfg); err != nil {
 		return fileConfig{}, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if dec.More() {
+		return fileConfig{}, fmt.Errorf("parse %s: trailing data after the JSON object", path)
+	}
+	if cfg.Version < 0 || cfg.Version > currentConfigVersion {
+		return fileConfig{}, fmt.Errorf("%s: unsupported config version %d (this build supports up to %d)",
+			path, cfg.Version, currentConfigVersion)
 	}
 	return cfg, nil
 }
