@@ -150,13 +150,89 @@ var migrationStatements = []string{
 	// );`,
 }
 
-// InitSchema executes all schema creation statements sequentially
-func (s *Store) InitSchema(ctx context.Context) error {
-	for i, stmt := range migrationStatements {
-		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("failed to execute schema statement %d: %w", i+1, err)
+// SchemaVersion is the latest schema version this build knows.
+// It is stored in SQLite's PRAGMA user_version.
+const SchemaVersion = 2
+
+type migration struct {
+	version    int
+	name       string
+	statements []string
+}
+
+// migrations are applied in order, each in its own transaction, skipping
+// versions the database already has. v1 is the original baseline (kept as
+// CREATE IF NOT EXISTS, so it is also the upgrade path for existing DBs,
+// which have user_version = 0).
+var migrations = []migration{
+	{version: 1, name: "baseline schema", statements: migrationStatements},
+	{
+		version: 2,
+		name:    "node_inventory: fix model FK (models has id, not model_id)",
+		statements: []string{
+			// SQLite cannot ALTER a foreign key: recreate the table and copy.
+			`DROP TABLE IF EXISTS node_inventory_new`,
+			`CREATE TABLE node_inventory_new (
+				id                INTEGER PRIMARY KEY AUTOINCREMENT,
+				node_id           TEXT NOT NULL,
+				node_address      TEXT NOT NULL,
+				model_id          TEXT NOT NULL,
+				registration_hash TEXT NOT NULL,
+				status            TEXT DEFAULT 'online',
+				last_heartbeat    DATETIME DEFAULT CURRENT_TIMESTAMP,
+				FOREIGN KEY(model_id) REFERENCES models(id) ON DELETE CASCADE,
+				UNIQUE(node_id, model_id)
+			)`,
+			`INSERT INTO node_inventory_new (id, node_id, node_address, model_id, registration_hash, status, last_heartbeat)
+			 SELECT id, node_id, node_address, model_id, registration_hash, status, last_heartbeat FROM node_inventory`,
+			`DROP TABLE node_inventory`,
+			`ALTER TABLE node_inventory_new RENAME TO node_inventory`,
+			`CREATE INDEX IF NOT EXISTS idx_node_inventory_routing ON node_inventory(model_id, status)`,
+		},
+	},
+}
+
+// Migrate brings the database to SchemaVersion: it reads PRAGMA user_version
+// and applies every pending migration in its own transaction, stamping
+// user_version after each one.
+func (s *Store) Migrate(ctx context.Context) error {
+	var current int
+	if err := s.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&current); err != nil {
+		return fmt.Errorf("read user_version: %w", err)
+	}
+	for _, m := range migrations {
+		if m.version <= current {
+			continue
+		}
+		if err := s.applyMigration(ctx, m); err != nil {
+			return fmt.Errorf("migrate to v%d (%s): %w", m.version, m.name, err)
 		}
 	}
-
 	return nil
 }
+
+func (s *Store) applyMigration(ctx context.Context, m migration) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	// Defer FK enforcement until commit so table rebuilds (copy step)
+	// cannot fail mid-migration on rows that reference not-yet-existing parents.
+	if _, err := tx.ExecContext(ctx, `PRAGMA defer_foreign_keys(ON)`); err != nil {
+		return err
+	}
+	for i, stmt := range m.statements {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("statement %d: %w", i+1, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, m.version)); err != nil {
+		return fmt.Errorf("set user_version: %w", err)
+	}
+	return tx.Commit()
+}
+
+// InitSchema is kept for external modules (mae-cluster); it now runs Migrate.
+func (s *Store) InitSchema(ctx context.Context) error { return s.Migrate(ctx) }
