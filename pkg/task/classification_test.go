@@ -37,6 +37,28 @@ func TestParseClassificationNormalises(t *testing.T) {
 	}
 }
 
+func TestParseClassificationDuplicatedObjectFirstWins(t *testing.T) {
+	// decoder reads one JSON value and stops: the second object is ignored
+	c, err := ParseClassification(`{"category": "chat", "multi_step": false} {"category": "coding", "multi_step": true}`)
+	if err != nil {
+		t.Fatalf("ParseClassification: %v", err)
+	}
+	if c.Category != agent.CategoryChat || c.MultiStep {
+		t.Fatalf("result = %+v, want the first object (chat, multi_step=false)", c)
+	}
+}
+
+func TestParseClassificationCodeFences(t *testing.T) {
+	raw := "```json\n" + `{"category": "coding", "multi_step": true}` + "\n```"
+	c, err := ParseClassification(raw)
+	if err != nil {
+		t.Fatalf("ParseClassification with fences: %v", err)
+	}
+	if c.Category != agent.CategoryCoding || !c.MultiStep {
+		t.Fatalf("result = %+v, want coding + multi_step", c)
+	}
+}
+
 func TestParseClassificationErrors(t *testing.T) {
 	cases := map[string]string{
 		"no json":     "I think this is coding",

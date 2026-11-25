@@ -28,6 +28,7 @@ const toolGuardrails = `
 	- To run files, call '` + tools.NameRunFile + `'. Pass the file location in 'path'.
 	- To run code, call '` + tools.NameRunCode + `'. Pass a script in 'code'.
 	- Use '` + tools.NameWriteFile + `' only when creating a new file and '` + tools.NameReplaceInFile + `' when modifying them.
+	- Don't create extra files or directories unless the task requires them.
 
 	Execution Safety:
 	- Code run via '` + tools.NameRunCode + `' is sandboxed with no network and a read-only workspace.

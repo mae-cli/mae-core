@@ -30,6 +30,7 @@ var RoleConfigs = map[string]RoleConfig{
 			(` + tools.NameRunFile + `), listing (` + tools.NameListDir + `),
 			reading (` + tools.NameReadFile + `) or searching (` + tools.NameGrepSearch + `) files,
 			and fetching or reading a single URL.
+			multi_step is false unless the request needs two or more separate deliverables.
 		`
 		},
 	},
@@ -52,6 +53,7 @@ var RoleConfigs = map[string]RoleConfig{
 		- Keep "write, run, fix until it works" in ONE coder step. Do not split a fix loop into separate steps.
 		- A commit step must list every file to commit by name in its goal. A step that reports git history must call ` + tools.NameGitLog + ` and quote its output exactly.
 		- Use depends_on whenever a step needs another step's result. Steps must never depend on each other in a loop.
+		- Return the fewest steps possible; never commit, push, or run code unless the request explicitly asks for it.
 		- The last step must produce the final answer for the user in plain language, using only facts present in the results of earlier steps. If something was not checked or not found, say so.
 		- Code in the sandbox has no network. To read a URL, use a fetch tool from the additional tools list, and never plan curl or wget.
 	`

@@ -1,6 +1,9 @@
 package tools
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRegistryMatchRanksMCPOnly(t *testing.T) {
 	reg := NewRegistry(
@@ -40,6 +43,34 @@ func TestRegistryMatchRanksMCPOnly(t *testing.T) {
 	}
 	if res := reg.Match(""); len(res) != 0 {
 		t.Fatalf("empty query expected empty, got %v", res)
+	}
+}
+
+// Characterization: concrete queries against a realistic MCP toolset.
+func TestRegistryMatchCharacterization(t *testing.T) {
+	reg := NewRegistry(
+		fakeTool{"docker__run_container", "Run a container"},
+		fakeTool{"docker__list_containers", "List containers"},
+		fakeTool{"gh__create_issue", "Create an issue"},
+		fakeTool{"fs__read_file", "Read a file"},
+		fakeTool{"fs__write_file", "Write a file"},
+	)
+
+	// "docker container" finds docker tools
+	res := reg.Match("docker container")
+	if len(res) == 0 {
+		t.Fatal(`"docker container" found nothing`)
+	}
+	for _, tool := range res {
+		if !strings.HasPrefix(tool.Name(), "docker__") {
+			t.Fatalf(`"docker container" returned non-docker tool %q`, tool.Name())
+		}
+	}
+
+	// "create file" finds nothing: no single tool has both words in its
+	// name, no server hit, and it is not a substring of any tool name
+	if res := reg.Match("create file"); len(res) != 0 {
+		t.Fatalf(`"create file" should find nothing, got %v`, res)
 	}
 }
 

@@ -12,15 +12,16 @@ var ChatSafeTools = []string{
 	tools.NameGetTime, tools.NameListDir, tools.NameReadFile, tools.NameGrepSearch,
 }
 
-// Coding route: safe tools plus file changes and sandboxed execution
-// Excludes shell_exec, which stays out of every route until the planner exists
+// Coding route: safe tools plus file changes and sandboxed execution.
+// git_commit is deliberately not offered by default (v0.1 safety): it stays
+// registered in the toolset but out of every route until approval/UX matures.
 var CoderTools = append(
 	append([]string{}, ChatSafeTools...),
 	tools.NameCreateDir, tools.NameWriteFile, tools.NameReplaceInFile,
 	tools.NameRunFile,
 	tools.NameRunCode,
 	tools.NameShellExec,
-	tools.NameGitStatus, tools.NameGitDiff, tools.NameGitLog, tools.NameGitCommit,
+	tools.NameGitStatus, tools.NameGitDiff, tools.NameGitLog,
 )
 
 const (
