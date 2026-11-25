@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -23,9 +24,14 @@ type Config struct {
 	AllowedHosts []string // extra Host values, e.g. "mae-box.lan:8080"
 	AuthToken    string   // required if ListenAddr is not loopback
 
-	PlannerThink string // "auto" (default), "on" or "off"
-	ThinkBudget  int    // max streamed thinking tokens per LLM call; 0 = unlimited
+	PlannerThink   string // "auto" (default), "on" or "off"
+	ThinkBudget    int    // max streamed thinking tokens per LLM call; 0 = unlimited
+	ModelKeepAlive string // Ollama keep_alive for warmed models, e.g. "30m"; "-1" = forever
 }
+
+// defaultModelKeepAlive keeps a warmed model hot long enough that an
+// in-flight plan is not evicted mid-task by the server's 5m default.
+const defaultModelKeepAlive = "30m"
 
 // Allowed values for the planner_think setting.
 const (
@@ -78,18 +84,23 @@ func InitConfig() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	keepAlive, err := resolveModelKeepAlive(fileCfg.ModelKeepAlive)
+	if err != nil {
+		return Config{}, err
+	}
 
 	return Config{
-		MaeDir:       maeDir,
-		ConfigPath:   configPath,
-		DBPath:       dbPath,
-		SecretsPath:  secretsPath,
-		Port:         port,
-		AllowedRoot:  resolveAllowedRoot(maeDir, fileCfg.AllowedRoot),
-		MCPServers:   fileCfg.MCPServers,
-		NoColor:      resolveNoColor(fileCfg.NoColor),
-		PlannerThink: plannerThink,
-		ThinkBudget:  thinkBudget,
+		MaeDir:         maeDir,
+		ConfigPath:     configPath,
+		DBPath:         dbPath,
+		SecretsPath:    secretsPath,
+		Port:           port,
+		AllowedRoot:    resolveAllowedRoot(maeDir, fileCfg.AllowedRoot),
+		MCPServers:     fileCfg.MCPServers,
+		NoColor:        resolveNoColor(fileCfg.NoColor),
+		PlannerThink:   plannerThink,
+		ThinkBudget:    thinkBudget,
+		ModelKeepAlive: keepAlive,
 	}, nil
 }
 
@@ -176,6 +187,26 @@ func resolvePlannerThink(fileVal string) (string, error) {
 		return v, nil
 	}
 	return "", fmt.Errorf("invalid planner_think %q: must be %q, %q or %q", v, PlannerThinkAuto, PlannerThinkOn, PlannerThinkOff)
+}
+
+// Precedence: MAE_MODEL_KEEP_ALIVE env -> config.json model_keep_alive -> "30m".
+// Must be a valid duration ("30m", "1h") or "-1" (keep forever).
+func resolveModelKeepAlive(fileVal string) (string, error) {
+	v := os.Getenv("MAE_MODEL_KEEP_ALIVE")
+	if v == "" {
+		v = fileVal
+	}
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return defaultModelKeepAlive, nil
+	}
+	if v == "-1" {
+		return v, nil
+	}
+	if _, err := time.ParseDuration(v); err != nil {
+		return "", fmt.Errorf("invalid model_keep_alive %q: must be a duration like \"30m\" or \"-1\" (forever)", v)
+	}
+	return v, nil
 }
 
 // Precedence: MAE_THINK_BUDGET_TOKENS env -> config.json think_budget_tokens -> 0 (unlimited).

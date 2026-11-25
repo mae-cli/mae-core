@@ -16,20 +16,30 @@ type placementScore struct {
 	a, b    int64
 }
 
-func (s placementScore) betterThan(o placementScore) bool {
+// betterThan compares tier by tier. When preferCapable is set, model size
+// outranks warmth (pay one cold load for quality — planner/coding/reasoning);
+// otherwise a warm model wins (fast TTFT, no reload thrash).
+func (s placementScore) betterThan(o placementScore, preferCapable bool) bool {
 	if s.fits != o.fits {
 		return s.fits
 	}
 	if s.gpu != o.gpu {
 		return s.gpu
 	}
-	if s.warm != o.warm {
-		return s.warm
-	}
-
-	if s.capable != o.capable {
-		// Larger footprint wins when PreferCapable is set
-		return s.capable > o.capable
+	if preferCapable {
+		if s.capable != o.capable {
+			return s.capable > o.capable
+		}
+		if s.warm != o.warm {
+			return s.warm
+		}
+	} else {
+		if s.warm != o.warm {
+			return s.warm
+		}
+		if s.capable != o.capable {
+			return s.capable > o.capable
+		}
 	}
 	if s.a != o.a {
 		return s.a > o.a

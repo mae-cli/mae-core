@@ -17,8 +17,9 @@ type NodeConfig struct {
 	AllowedRoot string                 `json:"allowed_root"`
 	MCPServers  []config.MCPServerSpec `json:"mcp_servers,omitempty"`
 
-	PlannerThink string `json:"planner_think,omitempty"`       // "auto" (default), "on" or "off"
-	ThinkBudget  int    `json:"think_budget_tokens,omitempty"` // max streamed thinking tokens per LLM call; 0 = unlimited
+	PlannerThink   string `json:"planner_think,omitempty"`       // "auto" (default), "on" or "off"
+	ThinkBudget    int    `json:"think_budget_tokens,omitempty"` // max streamed thinking tokens per LLM call; 0 = unlimited
+	ModelKeepAlive string `json:"model_keep_alive,omitempty"`    // Ollama keep_alive for warmed models, e.g. "30m"; "-1" = forever
 }
 
 func defaultNodeConfig() NodeConfig {
@@ -31,10 +32,11 @@ func defaultNodeConfig() NodeConfig {
 // FromConfig builds the node view from the resolved process config.
 func FromConfig(c config.Config) NodeConfig {
 	return NodeConfig{
-		AllowedRoot:  c.AllowedRoot,
-		MCPServers:   c.MCPServers,
-		PlannerThink: c.PlannerThink,
-		ThinkBudget:  c.ThinkBudget,
+		AllowedRoot:    c.AllowedRoot,
+		MCPServers:     c.MCPServers,
+		PlannerThink:   c.PlannerThink,
+		ThinkBudget:    c.ThinkBudget,
+		ModelKeepAlive: c.ModelKeepAlive,
 	}
 }
 
@@ -84,6 +86,9 @@ func finalizeNodeConfig(cfg NodeConfig, baseCfg config.Config) (NodeConfig, erro
 	}
 	if cfg.ThinkBudget == 0 {
 		cfg.ThinkBudget = baseCfg.ThinkBudget
+	}
+	if cfg.ModelKeepAlive == "" {
+		cfg.ModelKeepAlive = baseCfg.ModelKeepAlive
 	}
 	if cfg.AllowedRoot == "" {
 		cfg.AllowedRoot = filepath.Join(baseCfg.MaeDir, "workspaces")

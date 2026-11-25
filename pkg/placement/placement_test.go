@@ -268,6 +268,26 @@ func TestPickFailsClearlyWhenNothingFits(t *testing.T) {
 	}
 }
 
+func TestPickCapableBeatsWarmOnlyWhenPreferCapable(t *testing.T) {
+	small := mkModel("small:1b", "1B", "Q4_K_M", 700)
+	big := mkModel("big:8b", "8B", "Q4_K_M", 0)
+	warmNode := mkNode("warm", true, 16000, 0, nil, small)
+	warmNode.Snapshot.LoadedModels = []*node.ModelInfo{small} // warm = already in VRAM
+	coldNode := mkNode("cold", true, 16000, 0, nil, big)
+
+	// default (warm-first): the warm small node wins — fast TTFT
+	r := Pick([]*node.Node{warmNode, coldNode}, task.StepRequirements{}, nil)
+	if r.Reason != PlacementOK || r.ModelName != "small:1b" {
+		t.Fatalf("warm-first: reason=%v model=%q, want small:1b", r.Reason, r.ModelName)
+	}
+	// PreferCapable (planner/coding/reasoning): the bigger cold model wins —
+	// one cold load is worth it for quality
+	r = Pick([]*node.Node{warmNode, coldNode}, task.StepRequirements{PreferCapable: true}, nil)
+	if r.Reason != PlacementOK || r.ModelName != "big:8b" {
+		t.Fatalf("capable-first: reason=%v model=%q, want big:8b", r.Reason, r.ModelName)
+	}
+}
+
 func TestPickCapabilityMissIsNotFitMiss(t *testing.T) {
 	// embedding model vs chat request: NoMatchingModel, not NoFitMemory
 	embed := &node.ModelInfo{Name: "nomic-embed", IsEmbedding: true}
