@@ -21,9 +21,9 @@ func openStore(ctx context.Context, dbPath string) (*store.Store, func(), error)
 
 	st := store.NewStore(db)
 
-	if err := st.InitSchema(ctx); err != nil {
+	if err := st.Migrate(ctx); err != nil {
 		cleanup()
-		return nil, nil, fmt.Errorf("init database schema: %w", err)
+		return nil, nil, fmt.Errorf("migrate database schema: %w", err)
 	}
 
 	return st, cleanup, nil

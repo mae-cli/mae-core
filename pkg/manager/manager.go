@@ -79,6 +79,17 @@ func (m *Manager) Port() uint16           { return m.port }
 func (m *Manager) Ready() <-chan struct{} { return m.ready }
 
 func (m *Manager) Start(ctx context.Context) error {
+	// Crash recovery: rows left 'running' by a previous process are marked
+	// failed / reset to pending so they don't linger forever.
+	if m.store != nil {
+		if err := m.store.InterruptRunningTasks(ctx); err != nil {
+			log.Printf("store: interrupt running tasks: %v", err)
+		}
+		if err := m.store.ResetStuckPlans(ctx); err != nil {
+			log.Printf("store: reset stuck plans: %v", err)
+		}
+	}
+
 	m.tools = node.NewToolSet(node.ManagerNodeID, m.cfg)
 	defer m.tools.Close()
 	if res := m.tools.Reload(ctx, m.MCPServers()); len(res.Failed) > 0 {
