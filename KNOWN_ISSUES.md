@@ -21,10 +21,12 @@ before/at beta where marked.
   (`agent.ErrThinkBudget`) and the planner retries once with think off.
   Title generation stays think-off (latency-sensitive, 30s clock). Slow
   planning on CPU is still possible and accepted.
-- **JSON schemas (`format`) for classifier and planner**: schemas are sent
-  (`engine.classifierSchema` / `plannerSchema`), but small models sometimes
-  ignore them — the tolerant parsers (`task.ParseClassification`,
-  `engine.parsePlan`) are the safety net and cover the observed failures.
+- **JSON schemas (`format`) for classifier and planner**: resolved for v0.1
+  by design — schemas are sent (`engine.classifierSchema` / `plannerSchema` /
+  `titleSchema` via `Spec.Format`) *and* the tolerant parsers
+  (`task.ParseClassification`, `engine.parsePlan`) are the contract: they
+  extract the JSON object from prose/fences and cover the observed small-model
+  failures. No further work planned before v0.1.
 
 ## Protocol & UX
 - **Timeouts policy**: written down in the doc comment on the
@@ -40,5 +42,7 @@ before/at beta where marked.
   `ChunkRetract`, complete-replace (`ChunkAnswer`, never concatenated),
   single events, and terminal chunks (`Done`/`Error`). mae-cluster's gRPC
   transport must preserve these semantics.
-- **Cancellation UX**: Ctrl-C at an approval prompt currently surfaces a bare
-  "context canceled" with no explanation.
+- ~~**Cancellation UX**: Ctrl-C at an approval prompt surfaces a bare "context
+  canceled"~~ — resolved: `requireApproval` propagates `ctx.Err()` unwrapped
+  and the CLI prints "interrupted — task cancelled before it finished" and
+  exits via `errUserInterrupted` (see `cmd/turn.go`).
