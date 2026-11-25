@@ -110,16 +110,12 @@ func (e *Engine) pickPlanner() placement.Result {
 	return e.nodes.PickWorkerForStep(relaxed)
 }
 
-// Constraints a plan must satisfy: step count, allowed roles and allowed tools.
+// Constraints a plan must satisfy: step count and allowed roles.
+// Tools are not planned; each step's tools are derived from its role.
 func (e *Engine) planLimits() planLimits {
-	allowed := map[string]bool{tools.NameFindTools: true}
-	for _, t := range agent.CoderTools {
-		allowed[t] = true
-	}
 	return planLimits{
 		MaxSteps: 6,
 		Roles:    map[string]bool{agent.RoleChat: true, agent.RoleCoder: true},
-		Tools:    allowed,
 	}
 }
 
@@ -160,7 +156,7 @@ func (e *Engine) runPlan(ctx context.Context, convID, parentID, goal string, spe
 	for i, sp := range specs {
 		steps[i] = models.PlanStep{
 			ID: sp.ID, PlanID: planID, Goal: sp.Goal, Role: sp.Role,
-			AllowedTools: sp.Tools, DependsOn: sp.DependsOn, Status: models.StepPending,
+			AllowedTools: agent.ToolsForRole(sp.Role), DependsOn: sp.DependsOn, Status: models.StepPending,
 		}
 		byID[sp.ID] = steps[i]
 		order[i] = sp.ID

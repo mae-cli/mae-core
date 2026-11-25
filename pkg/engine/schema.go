@@ -36,13 +36,9 @@ func plannerSchema(lim planLimits) json.RawMessage {
 				"items": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"id":   map[string]any{"type": "string"},
-						"goal": map[string]any{"type": "string"},
-						"role": map[string]any{"type": "string", "enum": sortedKeys(lim.Roles)},
-						"tools": map[string]any{
-							"type":  "array",
-							"items": map[string]any{"type": "string", "enum": sortedKeys(lim.Tools)},
-						},
+						"id":         map[string]any{"type": "string"},
+						"goal":       map[string]any{"type": "string"},
+						"role":       map[string]any{"type": "string", "enum": sortedKeys(lim.Roles)},
 						"depends_on": strs,
 					},
 					"required": []string{"id", "goal", "role"},

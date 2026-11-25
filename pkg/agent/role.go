@@ -24,6 +24,18 @@ var CoderTools = append(
 	tools.NameGitStatus, tools.NameGitDiff, tools.NameGitLog,
 )
 
+// ToolsForRole derives a plan step's allowed tools from its role, plus
+// find_tools so MCP servers stay reachable on demand. The planner never
+// picks tools itself.
+func ToolsForRole(role string) []string {
+	base := ChatSafeTools
+	if role == RoleCoder {
+		base = CoderTools
+	}
+	out := append([]string(nil), base...)
+	return append(out, tools.NameFindTools)
+}
+
 const (
 	RoleChat       = "chat"
 	RoleClassifier = "classifier"

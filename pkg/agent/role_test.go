@@ -45,3 +45,45 @@ func TestSystemPromptGuardrailLines(t *testing.T) {
 		t.Error("classifier prompt missing the multi_step deliverables line")
 	}
 }
+
+func TestToolsForRole(t *testing.T) {
+	coder := ToolsForRole(RoleCoder)
+	for _, want := range []string{tools.NameRunCode, tools.NameWriteFile, tools.NameFindTools} {
+		found := false
+		for _, n := range coder {
+			if n == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("coder tools missing %s: %v", want, coder)
+		}
+	}
+	for _, n := range coder {
+		if n == tools.NameGitCommit {
+			t.Fatal("coder tools must not include git_commit")
+		}
+	}
+
+	chat := ToolsForRole(RoleChat)
+	if !contains(chat, tools.NameReadFile) || !contains(chat, tools.NameFindTools) {
+		t.Errorf("chat tools = %v", chat)
+	}
+	if contains(chat, tools.NameRunCode) || contains(chat, tools.NameWriteFile) {
+		t.Errorf("chat tools must stay read-only: %v", chat)
+	}
+
+	// unknown role falls back to chat-safe tools
+	if got := ToolsForRole("wizard"); !contains(got, tools.NameReadFile) {
+		t.Errorf("unknown role = %v", got)
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, n := range list {
+		if n == s {
+			return true
+		}
+	}
+	return false
+}

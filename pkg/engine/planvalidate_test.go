@@ -9,7 +9,6 @@ func testLimits() planLimits {
 	return planLimits{
 		MaxSteps: 6,
 		Roles:    map[string]bool{"chat": true, "coder": true},
-		Tools:    map[string]bool{"find_tools": true, "read_file": true, "write_file": true, "run_code": true},
 	}
 }
 
@@ -47,19 +46,17 @@ func TestParsePlanProseAroundJSON(t *testing.T) {
 
 func TestParsePlanErrors(t *testing.T) {
 	cases := map[string]string{
-		"no json":       "no object here",
-		"invalid json":  `{"steps": [`,
-		"empty steps":   `{"steps": []}`,
-		"too many":      `{"steps": [` + strings.Repeat(`{"id":"s","goal":"g","role":"chat"},`, 7) + `{"id":"s","goal":"g","role":"chat"}]}`,
-		"missing id":    `{"steps": [{"goal": "g", "role": "chat"}]}`,
-		"missing goal":  `{"steps": [{"id": "s", "role": "chat"}]}`,
-		"unknown role":  `{"steps": [{"id": "s", "goal": "g", "role": "wizard"}]}`,
-		"unknown tool":  `{"steps": [{"id": "s", "goal": "g", "role": "chat", "tools": ["rm_rf"]}]}`,
-		"duplicate id":  `{"steps": [{"id": "s", "goal": "g", "role": "chat"}, {"id": "s", "goal": "g2", "role": "chat"}]}`,
-		"self dep":      `{"steps": [{"id": "s", "goal": "g", "role": "chat", "depends_on": ["s"]}]}`,
-		"unknown dep":   `{"steps": [{"id": "s", "goal": "g", "role": "chat", "depends_on": ["nope"]}]}`,
-		"cycle":         `{"steps": [{"id": "a", "goal": "g", "role": "chat", "depends_on": ["b"]}, {"id": "b", "goal": "g", "role": "chat", "depends_on": ["a"]}]}`,
-		"wildcard tool": `{"steps": [{"id": "s", "goal": "g", "role": "chat", "tools": ["*"]}]}`,
+		"no json":      "no object here",
+		"invalid json": `{"steps": [`,
+		"empty steps":  `{"steps": []}`,
+		"too many":     `{"steps": [` + strings.Repeat(`{"id":"s","goal":"g","role":"chat"},`, 7) + `{"id":"s","goal":"g","role":"chat"}]}`,
+		"missing id":   `{"steps": [{"goal": "g", "role": "chat"}]}`,
+		"missing goal": `{"steps": [{"id": "s", "role": "chat"}]}`,
+		"unknown role": `{"steps": [{"id": "s", "goal": "g", "role": "wizard"}]}`,
+		"duplicate id": `{"steps": [{"id": "s", "goal": "g", "role": "chat"}, {"id": "s", "goal": "g2", "role": "chat"}]}`,
+		"self dep":     `{"steps": [{"id": "s", "goal": "g", "role": "chat", "depends_on": ["s"]}]}`,
+		"unknown dep":  `{"steps": [{"id": "s", "goal": "g", "role": "chat", "depends_on": ["nope"]}]}`,
+		"cycle":        `{"steps": [{"id": "a", "goal": "g", "role": "chat", "depends_on": ["b"]}, {"id": "b", "goal": "g", "role": "chat", "depends_on": ["a"]}]}`,
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -71,7 +68,7 @@ func TestParsePlanErrors(t *testing.T) {
 }
 
 func TestParsePlanNormalisesFields(t *testing.T) {
-	raw := `{"steps": [{"id": "  S1 ", "goal": "  g  ", "role": "CODER", "tools": [" read_file ", "read_file", ""], "depends_on": ["a", "a", ""]}]}` +
+	raw := `{"steps": [{"id": "  S1 ", "goal": "  g  ", "role": "CODER", "depends_on": ["a", "a", ""]}]}` +
 		`{"steps2": 1}` // ignored: decoder stops after the first object
 	steps, err := parsePlan(raw, testLimits())
 	if err == nil {
@@ -81,7 +78,7 @@ func TestParsePlanNormalisesFields(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 
-	raw = `{"steps": [{"id": "  S1 ", "goal": "  g  ", "role": "CODER", "tools": [" read_file ", "read_file", ""]}]}`
+	raw = `{"steps": [{"id": "  S1 ", "goal": "  g  ", "role": "CODER", "tools": ["rm_rf", "*"]}]}`
 	steps, err = parsePlan(raw, testLimits())
 	if err != nil {
 		t.Fatalf("parsePlan: %v", err)
@@ -90,8 +87,14 @@ func TestParsePlanNormalisesFields(t *testing.T) {
 	if s.ID != "S1" || s.Goal != "g" || s.Role != "coder" {
 		t.Fatalf("not normalised: %+v", s)
 	}
-	if len(s.Tools) != 1 || s.Tools[0] != "read_file" {
-		t.Fatalf("tools not cleaned: %v", s.Tools)
+}
+
+func TestParsePlanIgnoresToolsKey(t *testing.T) {
+	// legacy/foreign plans may still carry a tools key; it is ignored,
+	// tools are derived from the role at execution time
+	raw := `{"steps": [{"id": "s", "goal": "g", "role": "coder", "tools": ["shell_exec", "*"]}]}`
+	if _, err := parsePlan(raw, testLimits()); err != nil {
+		t.Fatalf("tools key must be ignored, not validated: %v", err)
 	}
 }
 
@@ -143,10 +146,13 @@ func TestOrderStepsCycle(t *testing.T) {
 func TestBuildPlannerRequest(t *testing.T) {
 	lim := testLimits()
 	req := buildPlannerRequest("write a poem", lim, "")
-	for _, want := range []string{"write a poem", "chat, coder", "find_tools", "Maximum steps: 6"} {
+	for _, want := range []string{"write a poem", "chat, coder", "Maximum steps: 6", "do not list tools"} {
 		if !strings.Contains(req, want) {
 			t.Errorf("request missing %q:\n%s", want, req)
 		}
+	}
+	if strings.Contains(req, "Tools:") {
+		t.Errorf("request must not list tools:\n%s", req)
 	}
 	if strings.Contains(req, "rejected") {
 		t.Errorf("no prevErr but request mentions rejection:\n%s", req)
