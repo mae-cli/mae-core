@@ -209,8 +209,12 @@ func (a *Agent) runToolCalls(ctx context.Context, sess *tools.Session, calls []t
 		}
 		result = truncate(result)
 
-		result, fresh := progress.observe(name, call.Function.Arguments, result)
-		progressed = progressed || fresh
+		// The 2nd identical call (same tool + same args) kills the step.
+		// Counted for every executed call, whether or not it needed approval.
+		if oerr := progress.observe(name, call.Function.Arguments); oerr != nil {
+			return out, progressed, oerr
+		}
+		progressed = true
 
 		if !onStep(Step{Type: StepToolResult, Skill: name, Content: result}) {
 			return out, progressed, errStreamClosed
