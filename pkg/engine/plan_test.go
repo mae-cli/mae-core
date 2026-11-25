@@ -85,3 +85,55 @@ func TestStepRequirements(t *testing.T) {
 		t.Errorf("chat steps should prefer light: %+v", req)
 	}
 }
+
+func TestFinalPlanResult(t *testing.T) {
+	byID := func(steps ...models.PlanStep) map[string]models.PlanStep {
+		m := map[string]models.PlanStep{}
+		for _, s := range steps {
+			m[s.ID] = s
+		}
+		return m
+	}
+	order := []string{"a", "b", "c"}
+
+	// final step done: its result, status done
+	res, status, err := finalPlanResult(byID(
+		models.PlanStep{ID: "a", Status: models.StepDone, Result: "ra"},
+		models.PlanStep{ID: "b", Status: models.StepDone, Result: "rb"},
+		models.PlanStep{ID: "c", Status: models.StepDone, Result: "rc"},
+	), order, "c")
+	if err != nil || status != "done" || res != "rc" {
+		t.Fatalf("all done: res=%q status=%q err=%v", res, status, err)
+	}
+
+	// final step failed but an earlier step produced a result: partial answer with caveat
+	res, status, err = finalPlanResult(byID(
+		models.PlanStep{ID: "a", Status: models.StepDone, Result: "ra"},
+		models.PlanStep{ID: "b", Status: models.StepDone, Result: "rb"},
+		models.PlanStep{ID: "c", Status: models.StepFailed, Error: "boom"},
+	), order, "c")
+	if err != nil || status != "partial" {
+		t.Fatalf("partial: status=%q err=%v", status, err)
+	}
+	if res != "(plan incomplete: step c failed: boom — showing the last completed step's result)\n\nrb" {
+		t.Fatalf("partial result = %q", res)
+	}
+
+	// nothing produced anything: hard error, status failed
+	_, status, err = finalPlanResult(byID(
+		models.PlanStep{ID: "a", Status: models.StepFailed, Error: "x"},
+		models.PlanStep{ID: "c", Status: models.StepSkipped},
+	), order, "c")
+	if err == nil || status != "failed" {
+		t.Fatalf("no results: status=%q err=%v", status, err)
+	}
+
+	// final step skipped, earlier done result is empty string: still error
+	_, status, err = finalPlanResult(byID(
+		models.PlanStep{ID: "a", Status: models.StepDone, Result: "  "},
+		models.PlanStep{ID: "c", Status: models.StepSkipped},
+	), order, "c")
+	if err == nil || status != "failed" {
+		t.Fatalf("blank results: status=%q err=%v", status, err)
+	}
+}
