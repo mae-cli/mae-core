@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -72,6 +73,19 @@ func TestPortPrecedenceAndValidation(t *testing.T) {
 		if _, err := InitConfig(); err == nil {
 			t.Errorf("port %q should be rejected", bad)
 		}
+	}
+}
+
+func TestSyntaxErrorReportsLineColumn(t *testing.T) {
+	mae := setup(t)
+	// trailing comma inside an array: invalid character ']' after array element
+	writeCfg(t, mae, "{\n  \"mcp_servers\": [\n    {\"name\": \"fetch\", \"command\": \"x\"},\n  ]\n}")
+	_, err := InitConfig()
+	if err == nil {
+		t.Fatal("expected a parse error")
+	}
+	if !strings.Contains(err.Error(), "line 4, column 4") {
+		t.Fatalf("error should pinpoint line 4, got: %v", err)
 	}
 }
 

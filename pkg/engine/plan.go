@@ -6,6 +6,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -29,6 +30,9 @@ var plannerRequirements = task.StepRequirements{
 }
 
 const maxDepResultChars = 2000
+
+// maxParallelPlanSteps caps how many independent plan steps run at once.
+const maxParallelPlanSteps = 4
 
 // ─── Planning ─────────────────────────────────────────────────────────────────
 
@@ -149,7 +153,36 @@ func (e *Engine) mcpCatalog() []tools.ToolInfo {
 
 // ─── Plan execution ───────────────────────────────────────────────────────────
 
-// Stores the plan, runs ready steps one at a time, and returns the
+// gatherReady splits pending steps into ready (all deps done) and skipped
+// (some dep failed or was skipped) IDs, preserving plan order.
+func gatherReady(order []string, byID map[string]models.PlanStep) (ready, skipped []string) {
+	for _, id := range order {
+		st := byID[id]
+		if st.Status != models.StepPending {
+			continue
+		}
+		blocked, skip := false, false
+		for _, d := range st.DependsOn {
+			switch byID[d].Status {
+			case models.StepDone:
+			case models.StepFailed, models.StepSkipped:
+				skip = true
+			default:
+				blocked = true
+			}
+		}
+		switch {
+		case skip:
+			skipped = append(skipped, id)
+		case !blocked:
+			ready = append(ready, id)
+		}
+	}
+	return ready, skipped
+}
+
+// Stores the plan, runs ready steps (independent ones concurrently, capped at
+// maxParallelPlanSteps; dependent ones still in order), and returns the
 // last step's result and the node that produced it.
 func (e *Engine) runPlan(ctx context.Context, convID, parentID, goal string, specs []planStepSpec, fwd func(r *task.Chunk)) (string, string, error) {
 	planID := parentID + "-plan"
@@ -194,88 +227,110 @@ func (e *Engine) runPlan(ctx context.Context, convID, parentID, goal string, spe
 			return "", lastNode, err
 		}
 
-		// Find the next ready step, skipping any whose dependencies failed.
-		var next *models.PlanStep
-		for _, id := range order {
+		// Gather every ready step, skipping any whose dependencies failed.
+		// Independent steps run concurrently below; dependent ones wait.
+		ready, skipped := gatherReady(order, byID)
+		for _, id := range skipped {
 			st := byID[id]
-			if st.Status != models.StepPending {
-				continue
-			}
-			ready, skip := true, false
-			for _, d := range st.DependsOn {
-				switch byID[d].Status {
-				case models.StepDone:
-				case models.StepFailed, models.StepSkipped:
-					skip = true
-				default:
-					ready = false
-				}
-			}
-			if skip {
-				st.Status = models.StepSkipped
-				byID[id] = st
-				_ = e.store.MarkStepSkipped(ctx, planID, id)
-				e.markPhase(parentID, phaseSpec{Name: "step:" + id}, task.StatusSkipped)
-				continue
-			}
-			if ready && next == nil {
-				c := st
-				next = &c
-			}
+			st.Status = models.StepSkipped
+			byID[id] = st
+			_ = e.store.MarkStepSkipped(ctx, planID, id)
+			e.markPhase(parentID, phaseSpec{Name: "step:" + id}, task.StatusSkipped)
 		}
-		if next == nil {
+		if len(ready) == 0 {
 			break
 		}
 
-		st := *next
-		prompt := stepPrompt(st, byID)
-
-		var stepErr error
-		var res, model, node string
-		for attempt := 1; attempt <= 2; attempt++ {
-			p := prompt
-			if attempt > 1 && stepErr != nil {
-				p += "\n\nYour previous attempt failed: " + clipText(stepErr.Error(), 500) +
-					"\nUse a different approach, or report the failure plainly."
+		// fwd is shared by all parallel steps; serialize it so the stream
+		// (local pipe today, gRPC in mae-cluster) never sees concurrent Sends.
+		var fwdMu sync.Mutex
+		safeFwd := func(c *task.Chunk) {
+			if fwd == nil {
+				return
 			}
-
-			var err error
-			res, model, node, err = e.runStep(ctx, st, p, parentID, wsKey, attempt, fwd, st.ID == lastID)
-			stepErr = err
-
-			if err == nil {
-				break // success: nothing below may run
-			}
-
-			if ctx.Err() != nil { // cancelled: no retry, no retract
-				_ = e.store.MarkStepFailed(context.Background(), planID, st.ID, models.StepFailed, "cancelled")
-				break
-			}
-
-			log.Printf("plan %s: step %s failed: %v", planID, st.ID, err)
-
-			if st.ID == lastID && fwd != nil {
-				fwd(&task.Chunk{Type: task.ChunkRetract}) // failed attempt may have streamed
-			}
-
-			failStatus := models.StepPending
-			if attempt == 2 {
-				failStatus = models.StepFailed
-			}
-			_ = e.store.MarkStepFailed(ctx, planID, st.ID, failStatus, err.Error())
+			fwdMu.Lock()
+			defer fwdMu.Unlock()
+			fwd(c)
 		}
 
-		if stepErr != nil {
-			st.Status, st.Error = models.StepFailed, stepErr.Error()
-			byID[st.ID] = st
-			continue
+		// Prompts are built up front: byID is only mutated after wg.Wait.
+		type stepJob struct {
+			st     models.PlanStep
+			prompt string
+		}
+		jobs := make([]stepJob, len(ready))
+		for i, id := range ready {
+			jobs[i] = stepJob{st: byID[id], prompt: stepPrompt(byID[id], byID)}
 		}
 
-		_ = e.store.MarkStepDone(ctx, planID, st.ID, res)
-		st.Status, st.Result, st.Model, st.NodeID = models.StepDone, res, model, node
-		byID[st.ID] = st
-		lastNode = node
-		log.Printf("plan %s: step %s done", planID, st.ID)
+		type stepOutcome struct {
+			id               string
+			res, model, node string
+			err              error
+		}
+		outcomes := make([]stepOutcome, len(jobs))
+		sem := make(chan struct{}, maxParallelPlanSteps)
+		var wg sync.WaitGroup
+		for i, j := range jobs {
+			wg.Add(1)
+			go func(i int, j stepJob) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+
+				st := j.st
+				var stepErr error
+				var res, model, node string
+				for attempt := 1; attempt <= 2; attempt++ {
+					p := j.prompt
+					if attempt > 1 && stepErr != nil {
+						p += "\n\nYour previous attempt failed: " + clipText(stepErr.Error(), 500) +
+							"\nUse a different approach, or report the failure plainly."
+					}
+
+					var err error
+					res, model, node, err = e.runStep(ctx, st, p, parentID, wsKey, attempt, safeFwd, st.ID == lastID)
+					stepErr = err
+
+					if err == nil {
+						break // success: nothing below may run
+					}
+
+					if ctx.Err() != nil { // cancelled: no retry, no retract
+						_ = e.store.MarkStepFailed(context.Background(), planID, st.ID, models.StepFailed, "cancelled")
+						break
+					}
+
+					log.Printf("plan %s: step %s failed: %v", planID, st.ID, err)
+
+					if st.ID == lastID {
+						safeFwd(&task.Chunk{Type: task.ChunkRetract}) // failed attempt may have streamed
+					}
+
+					failStatus := models.StepPending
+					if attempt == 2 {
+						failStatus = models.StepFailed
+					}
+					_ = e.store.MarkStepFailed(ctx, planID, st.ID, failStatus, err.Error())
+				}
+				outcomes[i] = stepOutcome{id: st.ID, res: res, model: model, node: node, err: stepErr}
+			}(i, j)
+		}
+		wg.Wait()
+
+		for _, o := range outcomes {
+			st := byID[o.id]
+			if o.err != nil {
+				st.Status, st.Error = models.StepFailed, o.err.Error()
+				byID[o.id] = st
+				continue
+			}
+			_ = e.store.MarkStepDone(ctx, planID, o.id, o.res)
+			st.Status, st.Result, st.Model, st.NodeID = models.StepDone, o.res, o.model, o.node
+			byID[o.id] = st
+			lastNode = o.node
+			log.Printf("plan %s: step %s done", planID, o.id)
+		}
 	}
 
 	bg := context.Background()

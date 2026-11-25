@@ -14,7 +14,9 @@ before/at beta where marked.
   (node, model) via `placement.Pick` — memory fit (free VRAM **and** free RAM,
   with offload math in `fitsHardware`) > GPU > warm > size > load. Role
   presets: classifier/title/chat steps prefer light models; the planner and
-  coding/reasoning tasks prefer the most capable model that fits.
+  coding/reasoning tasks prefer the most capable model that fits. Independent
+  plan steps run concurrently (cap `maxParallelPlanSteps` in `engine.runPlan`);
+  still missing: a **scheduler** — see above.
 
 ## Model behavior
 - **Planner `think` policy**: implemented. `planner_think` in config.json

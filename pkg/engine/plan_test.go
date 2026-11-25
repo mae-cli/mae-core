@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -40,6 +41,36 @@ func TestResolvePlannerThink(t *testing.T) {
 	}
 	if resolvePlannerThink(config.PlannerThinkAuto, nil, "thinker") {
 		t.Error("nil node under auto must not think")
+	}
+}
+
+func TestGatherReady(t *testing.T) {
+	byID := map[string]models.PlanStep{
+		"a": {ID: "a", Status: models.StepDone},
+		"b": {ID: "b", Status: models.StepPending},                           // no deps -> ready
+		"c": {ID: "c", Status: models.StepPending, DependsOn: []string{"a"}}, // dep done -> ready
+		"d": {ID: "d", Status: models.StepPending, DependsOn: []string{"b"}}, // dep pending -> blocked
+		"e": {ID: "e", Status: models.StepPending, DependsOn: []string{"f"}}, // dep failed -> skipped
+		"f": {ID: "f", Status: models.StepFailed},
+		"g": {ID: "g", Status: models.StepDone}, // not pending -> ignored
+	}
+	order := []string{"a", "b", "c", "d", "e", "f", "g"}
+	ready, skipped := gatherReady(order, byID)
+	if fmt.Sprint(ready) != "[b c]" {
+		t.Fatalf("ready = %v, want [b c] (order preserved)", ready)
+	}
+	if fmt.Sprint(skipped) != "[e]" {
+		t.Fatalf("skipped = %v, want [e]", skipped)
+	}
+
+	// everything done -> nothing ready
+	all := map[string]models.PlanStep{
+		"a": {ID: "a", Status: models.StepDone},
+		"b": {ID: "b", Status: models.StepDone, DependsOn: []string{"a"}},
+	}
+	ready, skipped = gatherReady([]string{"a", "b"}, all)
+	if len(ready) != 0 || len(skipped) != 0 {
+		t.Fatalf("all done: ready=%v skipped=%v, want both empty", ready, skipped)
 	}
 }
 
