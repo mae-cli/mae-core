@@ -10,7 +10,10 @@ before/at beta where marked.
   queue or preempt to make a model fit.
 - **Smarter routing / planning / coding quality**: ongoing tuning, not a
   milestone. Use `eval/run.sh` and diff `eval/results/*.jsonl` across
-  models/configs to measure.
+  models/configs to measure. Per-step routing picks the best (node, model) via
+  `placement.Pick` (fit > GPU > warm > size > load), and independent plan
+  steps now run concurrently (cap `maxParallelPlanSteps` in `engine.runPlan`);
+  what is still missing is a **scheduler** — see above.
 
 ## Model behavior
 - **Planner `think` policy**: implemented. `planner_think` in config.json
