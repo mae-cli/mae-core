@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -106,6 +107,7 @@ func (a *Agent) Run(ctx context.Context, history []ollama.ChatMessage, goal stri
 
 	msgs := a.prepareMessages(history, goal)
 	progress := newProgressTracker(maxStuckIterations)
+	emptiedEmpty := false
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -120,6 +122,15 @@ func (a *Agent) Run(ctx context.Context, history []ollama.ChatMessage, goal stri
 		// No tool calls: this is the final answer.
 		if len(msg.ToolCalls) == 0 {
 			msgs = append(msgs, ollama.ChatMessage{Role: "assistant", Content: msg.Content})
+			// Some models end a tool-calling run with an empty message, which
+			// would fail the step with "no answer". Nudge once for a final
+			// answer instead of giving up on the work already done.
+			if strings.TrimSpace(msg.Content) == "" && !emptiedEmpty && hasToolResult(msgs) {
+				emptiedEmpty = true
+				msgs = append(msgs, ollama.ChatMessage{Role: "user",
+					Content: "You called tools but gave no final answer. Reply with your final answer text now — no tool calls."})
+				continue
+			}
 			onStep(Step{Type: StepAnswer, Content: msg.Content})
 			return msg.Content, msgs, nil
 		}
@@ -140,6 +151,16 @@ func (a *Agent) Run(ctx context.Context, history []ollama.ChatMessage, goal stri
 // ─────────────────────────────────────────────────────────────────────────────
 // Run helpers
 // ─────────────────────────────────────────────────────────────────────────────
+
+// hasToolResult reports whether the conversation already contains a tool result.
+func hasToolResult(msgs []ollama.ChatMessage) bool {
+	for _, m := range msgs {
+		if m.Role == "tool" {
+			return true
+		}
+	}
+	return false
+}
 
 // Copies history (never mutating the caller's backing array),
 // ensures a system message leads, and appends the goal unless it's already last.

@@ -3,6 +3,7 @@ package agent
 import (
 	"testing"
 
+	"github.com/mae-cli/mae-core/pkg/ollama"
 	"github.com/mae-cli/mae-core/pkg/tools"
 )
 
@@ -26,5 +27,19 @@ func TestSetThinkBudget(t *testing.T) {
 	a.SetThinkBudget(123)
 	if a.thinkBudget != 123 {
 		t.Fatalf("thinkBudget = %d, want 123", a.thinkBudget)
+	}
+}
+
+func TestHasToolResult(t *testing.T) {
+	if hasToolResult(nil) {
+		t.Fatal("empty history has no tool result")
+	}
+	msgs := []ollama.ChatMessage{{Role: "user", Content: "hi"}, {Role: "assistant", Content: ""}}
+	if hasToolResult(msgs) {
+		t.Fatal("no tool message yet")
+	}
+	msgs = append(msgs, ollama.ChatMessage{Role: "tool", Content: "ok"})
+	if !hasToolResult(msgs) {
+		t.Fatal("tool message present")
 	}
 }
