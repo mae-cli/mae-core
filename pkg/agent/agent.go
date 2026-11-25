@@ -108,6 +108,7 @@ func (a *Agent) Run(ctx context.Context, history []ollama.ChatMessage, goal stri
 	msgs := a.prepareMessages(history, goal)
 	progress := newProgressTracker(maxStuckIterations)
 	emptiedEmpty := false
+	lastToolOK := ""
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -124,12 +125,19 @@ func (a *Agent) Run(ctx context.Context, history []ollama.ChatMessage, goal stri
 			msgs = append(msgs, ollama.ChatMessage{Role: "assistant", Content: msg.Content})
 			// Some models end a tool-calling run with an empty message, which
 			// would fail the step with "no answer". Nudge once for a final
-			// answer instead of giving up on the work already done.
-			if strings.TrimSpace(msg.Content) == "" && !emptiedEmpty && hasToolResult(msgs) {
-				emptiedEmpty = true
-				msgs = append(msgs, ollama.ChatMessage{Role: "user",
-					Content: "You called tools but gave no final answer. Reply with your final answer text now — no tool calls."})
-				continue
+			// answer; if it is still empty, fall back to the last successful
+			// tool result so the work done is not lost.
+			if strings.TrimSpace(msg.Content) == "" && hasToolResult(msgs) {
+				if !emptiedEmpty {
+					emptiedEmpty = true
+					msgs = append(msgs, ollama.ChatMessage{Role: "user",
+						Content: "You called tools but gave no final answer. Reply with your final answer text now — no tool calls."})
+					continue
+				}
+				if lastToolOK != "" {
+					msg.Content = lastToolOK
+					msgs[len(msgs)-1].Content = lastToolOK
+				}
 			}
 			onStep(Step{Type: StepAnswer, Content: msg.Content})
 			return msg.Content, msgs, nil
@@ -138,6 +146,14 @@ func (a *Agent) Run(ctx context.Context, history []ollama.ChatMessage, goal stri
 		msgs = append(msgs, ollama.ChatMessage{Role: "assistant", ToolCalls: msg.ToolCalls})
 		toolMsgs, progressed, err := a.runToolCalls(ctx, sess, msg.ToolCalls, progress, onStep)
 		msgs = append(msgs, toolMsgs...) // keep partial results even on abort
+		for i := len(toolMsgs) - 1; i >= 0; i-- {
+			if toolMsgs[i].Role == "tool" {
+				if _, failed := ParseToolError(toolMsgs[i].Content); !failed {
+					lastToolOK = toolMsgs[i].Content
+					break
+				}
+			}
+		}
 		if err != nil {
 			return "", msgs, err
 		}

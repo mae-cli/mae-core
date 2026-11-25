@@ -36,6 +36,20 @@ func TestObserveNudgesSecondKillsThirdIdenticalCall(t *testing.T) {
 	}
 }
 
+func TestObserveCanonicalisesJSONKeyOrder(t *testing.T) {
+	p := newProgressTracker(3)
+	if n, err := p.observe("run_code", []byte(`{"code":"1+1","lang":"py"}`)); err != nil || n != 1 {
+		t.Fatalf("first: n=%d err=%v", n, err)
+	}
+	// same args, different key order: still the same call -> nudge on 2nd
+	if n, err := p.observe("run_code", []byte(`{"lang":"py","code":"1+1"}`)); err != nil || n != 2 {
+		t.Fatalf("reordered keys: n=%d err=%v, want 2/nil (nudge)", n, err)
+	}
+	if _, err := p.observe("run_code", []byte(`{"code":"1+1","lang":"py"}`)); err == nil {
+		t.Fatal("3rd identical call (any key order) must kill")
+	}
+}
+
 func TestObserveCountsAcrossTurns(t *testing.T) {
 	p := newProgressTracker(3)
 	args := []byte(`{"path":"a.txt"}`)
