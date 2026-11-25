@@ -37,10 +37,27 @@ func TestApplyMultiStepGate(t *testing.T) {
 	if !c.MultiStep {
 		t.Fatal("sequential goal must keep multi_step")
 	}
-	// classifier says single-step: stays single-step even for a long goal
+	// classifier says single-step on a merely long goal (no sequencing):
+	// left to the classifier, stays false
 	long := strings.Repeat("word ", 50)
 	c = applyMultiStepGate(task.ClassificationResult{MultiStep: false}, long)
 	if c.MultiStep {
-		t.Fatal("gate is a veto, not a trigger: classifier false stays false")
+		t.Fatal("long non-sequential goal: classifier false stays false")
+	}
+	// ...but kept when the classifier says true
+	c = applyMultiStepGate(task.ClassificationResult{MultiStep: true}, long)
+	if !c.MultiStep {
+		t.Fatal("long goal: classifier true stays true")
+	}
+	// classifier says single-step, but the goal explicitly sequences steps:
+	// promoted to multi_step
+	c = applyMultiStepGate(task.ClassificationResult{MultiStep: false}, "first list the files, then create report.txt, then read it")
+	if !c.MultiStep {
+		t.Fatal("sequencing goal must force multi_step even when the classifier said false")
+	}
+	// punctuation/case must not hide sequencing
+	c = applyMultiStepGate(task.ClassificationResult{MultiStep: false}, "Step 1: list files. After that, write report.txt.")
+	if !c.MultiStep {
+		t.Fatal("sequencing with punctuation/case must force multi_step")
 	}
 }
