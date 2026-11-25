@@ -201,3 +201,18 @@ func TestAutoApproveApprovesDestructiveEveryTime(t *testing.T) {
 		t.Fatalf("auto-approve must never be remembered as always: %v", a.alwaysApproved)
 	}
 }
+
+func TestRequireApprovalPropagatesCancellationUnwrapped(t *testing.T) {
+	// Ctrl-C while waiting at the approval prompt: the error must be
+	// context.Canceled itself, not "approval request failed: context canceled"
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	a := New(nil, "m", RoleChat, nil, AutoApprove{})
+	err := a.requireApproval(ctx, "write_file", json.RawMessage(`{}`), true)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if strings.Contains(err.Error(), "approval request failed") {
+		t.Fatalf("cancellation must not be wrapped: %v", err)
+	}
+}

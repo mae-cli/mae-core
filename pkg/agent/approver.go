@@ -37,6 +37,9 @@ func (DenyApprover) Approve(ctx context.Context, req ApprovalRequest) (Decision,
 type AutoApprove struct{}
 
 func (AutoApprove) Approve(ctx context.Context, req ApprovalRequest) (Decision, error) {
+	if ctx.Err() != nil {
+		return Rejected, ctx.Err() // Ctrl-C still cancels even with --yes
+	}
 	log.Printf("auto-approve (--yes): %s %s", req.ToolName, req.Args) // audit trail in mae.log
 	return Approved, nil
 }

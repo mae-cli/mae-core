@@ -276,6 +276,9 @@ func (a *Agent) requireApproval(ctx context.Context, toolName string, toolArgs j
 		Destructive: destructive,
 	})
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err() // Ctrl-C at the prompt: propagate cancellation unwrapped
+		}
 		return fmt.Errorf("approval request failed: %w", err)
 	}
 
