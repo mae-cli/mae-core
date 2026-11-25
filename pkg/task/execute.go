@@ -200,13 +200,20 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 	return stream.Send(&Chunk{Type: ChunkAnswer, Content: result, Done: true, Model: model, NodeID: nodeID, TaskID: t.ID})
 }
 
-// workspaceRoot returns the per-conversation workspace for a task. A task that
-// needs tools but has no conversation key is a bug in the orchestrator, so it
-// fails loudly instead of inventing a directory.
+// workspaceRoot returns the workspace for a task: Spec.Workdir if set,
+// else the WorkspaceKey (chat id, else task id). Either way it is a
+// sanitised slug confined under AllowedRoot — never the user's repo,
+// unless allowed_root itself was pointed at it (guarded at config load).
+// A task that needs tools but has neither key fails loudly instead of
+// inventing a directory.
 func workspaceRoot(cfg node.NodeConfig, t *Spec) (string, error) {
-	slug := tools.SanitizeSlug(t.WorkspaceKey)
+	key := t.Workdir
+	if key == "" {
+		key = t.WorkspaceKey
+	}
+	slug := tools.SanitizeSlug(key)
 	if slug == "" {
-		return "", fmt.Errorf("task %s needs tools but has no WorkspaceKey", t.ID)
+		return "", fmt.Errorf("task %s needs tools but has no Workdir/WorkspaceKey", t.ID)
 	}
 	return filepath.Join(cfg.AllowedRoot, slug), nil
 }

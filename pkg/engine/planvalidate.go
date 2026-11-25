@@ -5,16 +5,14 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-
-	"github.com/mae-cli/mae-core/pkg/tools"
 )
 
-// One step as the planner writes it.
+// One step as the planner writes it. There is deliberately no Tools field:
+// tools are derived from the role at execution time, not planned.
 type planStepSpec struct {
 	ID        string   `json:"id"`
 	Goal      string   `json:"goal"`
 	Role      string   `json:"role"`
-	Tools     []string `json:"tools"`
 	DependsOn []string `json:"depends_on"`
 }
 
@@ -22,12 +20,11 @@ type planSpec struct {
 	Steps []planStepSpec `json:"steps"`
 }
 
-// What the planner is allowed to use. Passed in so it can
-// come from config and the real tool registry, not hardcoded here.
+// What the planner is allowed to choose: step count and roles.
+// Tools are not plannable; they come from the step's role.
 type planLimits struct {
 	MaxSteps int
 	Roles    map[string]bool // e.g. chat, coder
-	Tools    map[string]bool // real tool names; "*" is never allowed
 }
 
 // Extracts, validates and orders the planner's output.
@@ -59,7 +56,6 @@ func parsePlan(raw string, lim planLimits) ([]planStepSpec, error) {
 		s.ID = strings.TrimSpace(s.ID)
 		s.Goal = strings.TrimSpace(s.Goal)
 		s.Role = strings.ToLower(strings.TrimSpace(s.Role))
-		s.Tools = tools.CleanTools(s.Tools)
 
 		label := fmt.Sprintf("step %d", i+1)
 		if s.ID != "" {
@@ -79,11 +75,6 @@ func parsePlan(raw string, lim planLimits) ([]planStepSpec, error) {
 		}
 		if !lim.Roles[s.Role] {
 			problems = append(problems, fmt.Sprintf("%s has unknown role %q", label, s.Role))
-		}
-		for _, t := range s.Tools {
-			if !lim.Tools[t] {
-				problems = append(problems, fmt.Sprintf("%s uses unknown or disallowed tool %q", label, t))
-			}
 		}
 	}
 
@@ -152,14 +143,14 @@ func orderSteps(steps []planStepSpec) ([]planStepSpec, error) {
 	return out, nil
 }
 
-// The user message sent to the planner. The real roles
-// and tools are injected here so the model can't invent names.
+// The user message sent to the planner. The real roles are
+// injected here so the model can't invent names.
 func buildPlannerRequest(goal string, lim planLimits, prevErr string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Request:\n%s\n\n", goal)
 	fmt.Fprintf(&b, "Roles: %s\n", strings.Join(sortedKeys(lim.Roles), ", "))
-	fmt.Fprintf(&b, "Tools: %s\n", strings.Join(sortedKeys(lim.Tools), ", "))
 	fmt.Fprintf(&b, "Maximum steps: %d\n", lim.MaxSteps)
+	fmt.Fprintf(&b, "Each step gets the tools of its role automatically; do not list tools.\n")
 	if prevErr != "" {
 		fmt.Fprintf(&b, "\nYour previous plan was rejected: %s\nReturn a corrected plan.\n", prevErr)
 	}

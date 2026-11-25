@@ -3,8 +3,10 @@ package node
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/mae-cli/mae-core/pkg/config"
 )
@@ -74,6 +76,24 @@ func finalizeNodeConfig(cfg NodeConfig, baseCfg config.Config) (NodeConfig, erro
 	}
 	if cfg.AllowedRoot == "" {
 		cfg.AllowedRoot = filepath.Join(baseCfg.MaeDir, "workspaces")
+	}
+	cfg.AllowedRoot = filepath.Clean(cfg.AllowedRoot)
+
+	// Guard: the agent must never treat the directory mae was launched
+	// from as a workspace (a stray git_commit already landed in mae-core).
+	if cwd, err := os.Getwd(); err == nil {
+		absRoot, rerr := filepath.Abs(cfg.AllowedRoot)
+		absCwd, cerr := filepath.Abs(cwd)
+		if rerr == nil && cerr == nil {
+			switch {
+			case absRoot == absCwd:
+				fallback := filepath.Join(baseCfg.MaeDir, "workspaces")
+				log.Printf("nodeconfig: allowed_root %s is the current directory; using %s instead", absRoot, fallback)
+				cfg.AllowedRoot = fallback
+			case strings.HasPrefix(absCwd, absRoot+string(os.PathSeparator)):
+				log.Printf("nodeconfig: warning: cwd %s is inside allowed_root %s; per-chat workspaces still live under allowed_root, not in your repo", absCwd, absRoot)
+			}
+		}
 	}
 	cfg.AllowedRoot = filepath.Clean(cfg.AllowedRoot)
 

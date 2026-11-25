@@ -56,6 +56,8 @@ func (e *Engine) Run(ctx context.Context, t *task.Spec, stream task.TaskStream) 
 	// Classification & requirements
 	class := e.classify(ctx, t.ID, t.Goal, loadOnly(e.forwarder(t.ID, stream)))
 	log.Printf("task %s classified: category=%s multi_step=%v", t.ID, class.Category, class.MultiStep)
+	_ = stream.Send(&task.Chunk{Type: task.ChunkStatus, TaskID: t.ID,
+		Content: fmt.Sprintf("classified: %s (multi_step=%v)", class.Category, class.MultiStep)})
 
 	if class.MultiStep {
 		if e.submitPlanned(t, stream, t.Goal) {
@@ -106,17 +108,22 @@ func (e *Engine) Run(ctx context.Context, t *task.Spec, stream task.TaskStream) 
 	}
 	t.MCPServers = tools.MCPServers(snap.ToolNames)
 	log.Printf("task %s: scope=%d offered=%d mcp_servers=%v", t.ID, t.ToolScope, len(t.AllowedTools), t.MCPServers)
+	_ = stream.Send(&task.Chunk{Type: task.ChunkStatus, TaskID: t.ID, NodeID: worker.ID, Model: t.Model,
+		Content: fmt.Sprintf("placed: node=%s model=%s; tools: %d offered (scope=%d), mcp servers: %v",
+			worker.ID, t.Model, len(t.AllowedTools), t.ToolScope, t.MCPServers)})
 
 	// History
 	if t.ChatID != "" {
 		if _, err := e.store.GetConversation(ctx, t.ChatID); err != nil {
 			return fmt.Errorf("%w: %v", task.ErrNotFound, err)
 		}
-		msgs, err := e.store.GetRecentMessages(ctx, t.ChatID, 0)
+		msgs, err := e.store.GetRecentMessages(ctx, t.ChatID, 200)
 		if err != nil {
 			return fmt.Errorf("%w: %v", task.ErrHistoryLoad, err)
 		}
-		t.History = toHistory(msgs)
+		// Cap history by estimated tokens so it fits the chosen model's
+		// context window (num_ctx); the store's turn limit is just a ceiling.
+		t.History = fitHistory(toHistory(msgs), historyBudget(findModel(snap, t.Model)))
 	}
 
 	// Dispatch: local and remote both go through consume, so the registry
@@ -161,6 +168,8 @@ func (e *Engine) submitPlanned(t *task.Spec, stream task.TaskStream, goal string
 		return false
 	}
 	log.Printf("task %s plan: %d steps", t.ID, len(steps))
+	_ = stream.Send(&task.Chunk{Type: task.ChunkStatus, TaskID: t.ID,
+		Content: fmt.Sprintf("plan: %d steps", len(steps))})
 
 	result, node, err := e.runPlan(ctx, t.ChatID, t.ID, goal, steps, fwd)
 	if err != nil {
