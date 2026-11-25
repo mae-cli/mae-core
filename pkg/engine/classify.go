@@ -3,7 +3,9 @@ package engine
 import (
 	"context"
 	"log"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/mae-cli/mae-core/pkg/agent"
 	"github.com/mae-cli/mae-core/pkg/placement"
@@ -66,6 +68,42 @@ func (e *Engine) classify(ctx context.Context, parentID, goal string, fwd func(*
 	if perr != nil {
 		log.Printf("classifier: %v (raw=%q); using coding fallback", perr, answer)
 		return classifyFallback
+	}
+	return applyMultiStepGate(c, goal)
+}
+
+// sequencingPhrases mark a goal as explicitly multi-step.
+var sequencingPhrases = []string{
+	"then", "after that", "and then", "followed by",
+	"step by step", "before that", "afterwards",
+}
+
+// looksMultiStep is the code-side gate for multi_step: the classifier may
+// suggest a plan, but only an explicitly sequential or long goal gets one.
+// (>40 words, or a sequencing phrase)
+func looksMultiStep(goal string) bool {
+	norm := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' {
+			return r
+		}
+		return ' '
+	}, strings.ToLower(goal))
+	if len(strings.Fields(norm)) > 40 {
+		return true
+	}
+	g := " " + norm + " "
+	for _, p := range sequencingPhrases {
+		if strings.Contains(g, " "+p+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+// applyMultiStepGate vetoes multi_step when the goal doesn't look multi-step.
+func applyMultiStepGate(c task.ClassificationResult, goal string) task.ClassificationResult {
+	if c.MultiStep && !looksMultiStep(goal) {
+		c.MultiStep = false
 	}
 	return c
 }
