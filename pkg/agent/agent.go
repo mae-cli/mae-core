@@ -13,6 +13,33 @@ import (
 	"github.com/mae-cli/mae-core/pkg/tools"
 )
 
+// Timeout & approval clock policy (v0.1 contract).
+//
+// Which clocks exist, and which pause during human approval:
+//
+//   - Human approval is the only unbounded wait. requireApproval runs on the
+//     run's context with no deadline, and no other clock is ticking while the
+//     prompt is open, because the tool's execution clock has not started yet.
+//     Ctrl-C during approval cancels the whole run (ctx.Err() propagates
+//     unwrapped); there is no timeout exception for the wait itself.
+//   - The tool-execution clock (toolCallTimeout below) starts only AFTER
+//     approval is granted and covers only tool.Execute. Approval time never
+//     counts against it. Inside Execute, tools sub-bound themselves:
+//     shell 30s (tools/shellexec.go), git 20s (tools/git.go), sandboxed
+//     run_code/run_file 30s + 5s wrapper (tools/runner.go), image pull
+//     10min (pullTimeout), MCP calls 2min (mcp/callTimeout).
+//   - LLM turns (streamTurn) have no per-turn deadline; they are bounded only
+//     by the enclosing phase/run context.
+//   - Phase clocks: classify 30s (engine/classify.go) and plan 5min covering
+//     both planner attempts (engine/plan.go). Classifier and planner run with
+//     no tools, so a phase clock can never span an approval wait. Classify
+//     failure degrades to DefaultClassification; plan failure falls back to
+//     direct execution.
+//   - Model warm-up (task/load.go, loadTimeout = 5min) runs on a detached
+//     background context so one cancelled task does not fail other tasks
+//     sharing the same in-flight load; it is intentionally not cancellable
+//     per-run.
+//   - The run as a whole has no deadline; only cancellation (Ctrl-C) ends it.
 const (
 	maxToolResult   = 4000
 	toolCallTimeout = 2 * time.Minute
