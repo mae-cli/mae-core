@@ -28,6 +28,14 @@ before/at beta where marked.
   extract the JSON object from prose/fences and cover the observed small-model
   failures. No further work planned before v0.1.
 
+## Storage
+- **Schema hygiene, parked for mae-cluster**: `task_steps` has no read/write
+  path at all, `models` is write-only (`store/model.go` inserts, nothing
+  selects), and `node_inventory` is only touched by the v2 migration.
+  `DeriveCategory` also exists in both `pkg/task` and `pkg/placement`.
+  Left as-is until mae-cluster defines the remote-node storage contract;
+  schema changes then go through `store.Migrate` (PRAGMA user_version).
+
 ## Build & packaging
 - **gVisor runsc asset**: `pkg/tools/assets/gvisor.tar.zstd` is a local,
   gitignored artifact. Fresh clones now build fine (the assets dir embeds the
