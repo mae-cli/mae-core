@@ -112,11 +112,13 @@ func (e *Engine) Run(ctx context.Context, t *task.Spec, stream task.TaskStream) 
 		if _, err := e.store.GetConversation(ctx, t.ChatID); err != nil {
 			return fmt.Errorf("%w: %v", task.ErrNotFound, err)
 		}
-		msgs, err := e.store.GetRecentMessages(ctx, t.ChatID, 0)
+		msgs, err := e.store.GetRecentMessages(ctx, t.ChatID, 200)
 		if err != nil {
 			return fmt.Errorf("%w: %v", task.ErrHistoryLoad, err)
 		}
-		t.History = toHistory(msgs)
+		// Cap history by estimated tokens so it fits the chosen model's
+		// context window (num_ctx); the store's turn limit is just a ceiling.
+		t.History = fitHistory(toHistory(msgs), historyBudget(findModel(snap, t.Model)))
 	}
 
 	// Dispatch: local and remote both go through consume, so the registry
