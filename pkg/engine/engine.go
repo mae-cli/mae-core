@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/mae-cli/mae-core/pkg/agent"
+	"github.com/mae-cli/mae-core/pkg/config"
 	"github.com/mae-cli/mae-core/pkg/dispatch"
 	"github.com/mae-cli/mae-core/pkg/models"
 	"github.com/mae-cli/mae-core/pkg/node"
@@ -251,6 +253,20 @@ func supportsThinking(n *node.Node, model string) bool {
 	}
 	m := findModel(n.Snapshot, model)
 	return m != nil && m.SupportsThinking
+}
+
+// resolvePlannerThink maps the planner_think policy to a concrete choice:
+// "on"/"off" force thinking, "auto" (the default) follows the chosen model's
+// thinking capability.
+func resolvePlannerThink(policy string, n *node.Node, model string) bool {
+	switch strings.ToLower(strings.TrimSpace(policy)) {
+	case config.PlannerThinkOn:
+		return true
+	case config.PlannerThinkOff:
+		return false
+	default:
+		return supportsThinking(n, model)
+	}
 }
 
 // Converts stored conversation messages (DB rows) into wire format

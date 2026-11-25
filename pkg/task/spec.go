@@ -42,5 +42,6 @@ type Spec struct {
 
 	StreamTokens bool
 	Think        bool
+	ThinkBudget  int // max streamed thinking tokens for this task; 0 = unlimited
 	Format       json.RawMessage
 }

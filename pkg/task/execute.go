@@ -109,6 +109,7 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 			strings.Join(t.MCPServers, ", ") + "); search them only when no built-in fits.")
 	}
 	a.SetThink(t.Think)
+	a.SetThinkBudget(t.ThinkBudget)
 	a.SetStream(t.StreamTokens)
 
 	var lastToolErr string

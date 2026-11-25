@@ -41,11 +41,9 @@ func (e *Engine) plan(ctx context.Context, parentID, goal string, fwd func(r *ta
 		e.failPhase(parentID, phaseSpec{Name: "plan#1", Input: goal}, err)
 		return nil, err
 	}
-	think := false
-	if p.Node.Snapshot != nil {
-		think = supportsThinking(p.Node, p.ModelName)
-	}
-	log.Printf("planner: model=%s node=%s think=%v", p.ModelName, p.Node.ID, think)
+	think := resolvePlannerThink(e.cfg.PlannerThink, p.Node, p.ModelName)
+	budget := e.cfg.ThinkBudget
+	log.Printf("planner: model=%s node=%s think=%v think_budget=%d", p.ModelName, p.Node.ID, think, budget)
 
 	lim := e.planLimits()
 	prevErr := ""
@@ -67,18 +65,27 @@ func (e *Engine) plan(ctx context.Context, parentID, goal string, fwd func(r *ta
 		}
 
 		ts := task.Spec{
-			ID:         fmt.Sprintf("%s-plan%d", parentID, attempt),
-			Goal:       buildPlannerRequest(goal, lim, prevErr) + hint,
-			Model:      p.ModelName,
-			Type:       task.TypePlan,
-			TargetRole: agent.RolePlanner,
-			ToolScope:  tools.ToolScopeNone,
-			Format:     plannerSchema(lim),
-			Think:      false,
+			ID:          fmt.Sprintf("%s-plan%d", parentID, attempt),
+			Goal:        buildPlannerRequest(goal, lim, prevErr) + hint,
+			Model:       p.ModelName,
+			Type:        task.TypePlan,
+			TargetRole:  agent.RolePlanner,
+			ToolScope:   tools.ToolScopeNone,
+			Format:      plannerSchema(lim),
+			Think:       think,
+			ThinkBudget: budget,
 		}
 
 		raw, err := e.runOneShot(ctx, parentID, ph, &ts, fwd)
 		if err != nil {
+			// The chunk wire carries errors as strings, so match the sentinel
+			// text: on a thinking-budget overrun, retry once with think off.
+			if think && strings.Contains(err.Error(), agent.ErrThinkBudget.Error()) {
+				log.Printf("planner: attempt %d hit the thinking budget; retrying with think off", attempt)
+				think = false
+				prevErr = agent.ErrThinkBudget.Error()
+				continue
+			}
 			return nil, err
 		}
 		steps, perr := parsePlan(raw, lim)

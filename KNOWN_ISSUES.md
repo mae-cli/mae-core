@@ -13,9 +13,14 @@ before/at beta where marked.
   models/configs to measure.
 
 ## Model behavior
-- **Planner `think` policy**: thinking is currently forced off for planner and
-  title calls; per-node/per-model capability, a config flag and a thinking
-  budget cap are not implemented yet. Slow planning on CPU is accepted for now.
+- **Planner `think` policy**: implemented. `planner_think` in config.json
+  (`auto`|`on`|`off`, env `MAE_PLANNER_THINK`; default `auto` = think iff the
+  chosen model supports it, see `engine.resolvePlannerThink`).
+  `think_budget_tokens` (env `MAE_THINK_BUDGET_TOKENS`, 0 = unlimited) caps
+  streamed thinking per LLM call: on overrun the agent aborts generation
+  (`agent.ErrThinkBudget`) and the planner retries once with think off.
+  Title generation stays think-off (latency-sensitive, 30s clock). Slow
+  planning on CPU is still possible and accepted.
 - **JSON schemas (`format`) for classifier and planner**: schemas are sent
   (`engine.classifierSchema` / `plannerSchema`), but small models sometimes
   ignore them — the tolerant parsers (`task.ParseClassification`,
