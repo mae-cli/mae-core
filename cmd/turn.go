@@ -115,6 +115,28 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 				}
 
 				fmt.Fprintln(os.Stderr)
+
+			case task.ChunkModelLoadStart:
+				ensureOutputNewline()
+				logger.PrintStderrInfo("loading model %s...", c.Model)
+
+			case task.ChunkModelLoadEnd:
+				if c.LoadError != "" {
+					logger.PrintStderrWarn("model %s failed to load: %s", c.Model, oneLine(c.LoadError, 120))
+				} else {
+					logger.PrintStderrInfo("model %s ready", c.Model)
+				}
+
+			case task.ChunkStepStart:
+				ensureOutputNewline()
+				logger.PrintStderrInfo("sandbox: preparing %s (%s)...", c.StepKind, c.StepName)
+
+			case task.ChunkStepEnd:
+				if c.StepError != "" {
+					logger.PrintStderrWarn("sandbox %s failed: %s", c.StepName, oneLine(c.StepError, 120))
+				} else {
+					logger.PrintStderrOK("sandbox %s ready", c.StepName)
+				}
 			}
 
 			return nil

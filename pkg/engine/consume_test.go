@@ -98,3 +98,30 @@ func (e *errAfterStream) Recv() (*task.Chunk, error) {
 	}
 	return c, err
 }
+
+// Sandbox (image pull / container start) and model-load events must be
+// forwarded to the client so the CLI can show progress instead of looking stuck.
+func TestConsumeForwardsSandboxAndLoadEvents(t *testing.T) {
+	e := testEngine()
+	var got []task.ChunkType
+	fs := &fakeStream{chunks: []*task.Chunk{
+		{Type: task.ChunkStepStart, StepKind: "sandbox", StepName: "python:3.12-slim"},
+		{Type: task.ChunkModelLoadStart, Model: "m:9b"},
+		{Type: task.ChunkModelLoadEnd, Model: "m:9b"},
+		{Type: task.ChunkStepEnd, StepKind: "sandbox", StepName: "python:3.12-slim"},
+		{Type: task.ChunkAnswer, Content: "ok", Done: true},
+	}}
+	answer, err := e.consume("t1", phaseSpec{Name: "chat"}, fs, func(c *task.Chunk) { got = append(got, c.Type) })
+	if err != nil || answer != "ok" {
+		t.Fatalf("answer=%q err=%v", answer, err)
+	}
+	want := []task.ChunkType{task.ChunkStepStart, task.ChunkModelLoadStart, task.ChunkModelLoadEnd, task.ChunkStepEnd}
+	if len(got) != len(want) {
+		t.Fatalf("forwarded = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("forwarded = %v, want %v", got, want)
+		}
+	}
+}
