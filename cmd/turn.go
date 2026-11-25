@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -17,6 +18,11 @@ type turnOpts struct {
 	showWait bool
 	verbose  bool
 }
+
+// errUserInterrupted is returned when the run was cancelled by the user
+// (Ctrl-C), so the CLI can exit with a clear message instead of
+// "context canceled".
+var errUserInterrupted = errors.New("interrupted by user (task stopped)")
 
 // Sends one prompt to a conversation and streams the reply.
 // Model output goes to stdout; progress goes to stderr.
@@ -152,7 +158,10 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 	case task.StatusCompleted:
 		return nil
 	case task.StatusCancelled:
-		return context.Canceled
+		// Ctrl-C (e.g. at an approval prompt): say what happened instead of
+		// surfacing a bare "context canceled"
+		logger.PrintStderrWarn("interrupted — task cancelled before it finished")
+		return errUserInterrupted
 	default:
 		if res.Err != nil {
 			return res.Err
