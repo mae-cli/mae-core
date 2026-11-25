@@ -22,9 +22,14 @@ before/at beta where marked.
   `engine.parsePlan`) are the safety net and cover the observed failures.
 
 ## Protocol & UX
-- **Timeouts policy**: which clocks pause during human approval is not yet a
-  written contract. Today the tool-execution timeout starts only after
-  approval is granted; classify/plan have their own fixed timeouts.
+- **Timeouts policy**: written down in the doc comment on the
+  `toolCallTimeout` const in `pkg/agent/agent.go`. In short: human approval
+  is the only unbounded wait (no clock ticks while the prompt is open); the
+  2-minute tool-execution clock starts only after approval and covers only
+  `tool.Execute`; classify (30s) and plan (5min) phase clocks never span an
+  approval because those roles run with no tools; LLM turns have no per-turn
+  deadline; model warm-up (5min) runs on a detached background context; the
+  run itself has no deadline, only Ctrl-C cancellation.
 - **Chunk protocol contract**: written down in the doc comment on
   `pkg/task/chunk.go` (`ChunkType`) — deltas (`ChunkToken`/`ChunkThinking`),
   `ChunkRetract`, complete-replace (`ChunkAnswer`, never concatenated),
