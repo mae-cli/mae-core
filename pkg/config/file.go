@@ -31,6 +31,8 @@ type fileConfig struct {
 	ThinkBudgetTokens int `json:"think_budget_tokens,omitempty"`
 	// ModelKeepAlive is the Ollama keep_alive for warmed models, e.g. "30m" or "-1" (forever).
 	ModelKeepAlive string `json:"model_keep_alive,omitempty"`
+	// NumCtx overrides the context window (num_ctx) sent to Ollama; 0 = built-in default.
+	NumCtx int `json:"num_ctx,omitempty"`
 }
 
 type serverConfig struct {

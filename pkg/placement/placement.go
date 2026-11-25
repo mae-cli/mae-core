@@ -134,7 +134,7 @@ func filterAndSelectModel(info *node.Snapshot, req task.StepRequirements) (model
 		return m, false
 	}
 	for _, m := range info.AvailableModels {
-		if modelMatches(m, req) && !fitsHardware(info, m, req.PreferCapable) {
+		if modelMatches(m, req) && !fitsHardware(info, m, req.PreferCapable, req.ContextTokens) {
 			return nil, true
 		}
 	}
@@ -148,7 +148,7 @@ func selectModel(info *node.Snapshot, req task.StepRequirements, requireFit bool
 		if !modelMatches(m, req) {
 			continue
 		}
-		if requireFit && !fitsHardware(info, m, req.PreferCapable) {
+		if requireFit && !fitsHardware(info, m, req.PreferCapable, req.ContextTokens) {
 			continue
 		}
 		if best == nil {
@@ -230,14 +230,18 @@ func ramFreeMb(info *node.Snapshot) uint64 {
 }
 
 // Reports whether a model can run on the node's hardware, accounting for
-// both VRAM and system RAM: the GPU takes what fits in FREE VRAM, the
-// remainder is offloaded to free system RAM, and on CPU-only nodes the
-// whole footprint must fit in RAM. When leaveRoom is set, only 60% of the
-// free memory is usable (room for a second model / KV cache growth).
+// weights AND KV cache (context), across both VRAM and system RAM: the GPU
+// takes what fits in FREE VRAM, the remainder is offloaded to free system RAM,
+// and on CPU-only nodes the whole footprint must fit in RAM. When leaveRoom
+// is set, only 60% of the free memory is usable (room for a second model).
 // Unknown hardware (no VRAM and no RAM totals) is allowed to attempt;
-// known VRAM but unknown RAM checks VRAM only.
-func fitsHardware(info *node.Snapshot, m *node.ModelInfo, leaveRoom bool) bool {
-	size := ModelFootprintMB(m)
+// known VRAM but unknown RAM checks VRAM only. ctxTokens is the effective
+// context window (0 = default num_ctx) used to size the KV reserve.
+func fitsHardware(info *node.Snapshot, m *node.ModelInfo, leaveRoom bool, ctxTokens uint64) bool {
+	if ctxTokens == 0 {
+		ctxTokens = ollama.DefaultNumCtx()
+	}
+	size := ModelFootprintMB(m) + int64(ollama.EstimateKVMB(m.Params, m.Quant, ctxTokens))
 	// Check if size was passed in bytes by mistake (> 1TB in MB units)
 	if size > 1_000_000 {
 		size = size / (1024 * 1024)

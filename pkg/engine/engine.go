@@ -85,6 +85,12 @@ func NewEngine(
 	st *store.Store,
 	reg *task.TaskRegistry,
 ) *Engine {
+	// Reserve KV cache sized to the configured num_ctx in placement decisions
+	// (0 = built-in default at fit time).
+	ctxTokens := uint64(cfg.NumCtx)
+	classifierRequirements.ContextTokens = ctxTokens
+	plannerRequirements.ContextTokens = ctxTokens
+	titlerRequirements.ContextTokens = ctxTokens
 	return &Engine{
 		runner:         r,
 		cfg:            cfg,
@@ -115,10 +121,12 @@ func (e *Engine) Run(ctx context.Context, t *task.Spec, stream task.TaskStream) 
 
 	// Placement
 	wr := task.RequirementsFor(class)
+	wr.ContextTokens = uint64(e.cfg.NumCtx)
 	p := e.nodes.PickWorkerForStep(wr)
 	if p.Reason != placement.PlacementOK && class.Category != task.DefaultClassification.Category {
 		log.Printf("task %s: no placement for %s (reason=%v), trying default", t.ID, class.Category, p.Reason)
 		wr = task.RequirementsFor(task.DefaultClassification)
+		wr.ContextTokens = uint64(e.cfg.NumCtx)
 		p = e.nodes.PickWorkerForStep(wr)
 	}
 	if p.Reason != placement.PlacementOK || p.Node == nil || p.Node.Snapshot == nil {

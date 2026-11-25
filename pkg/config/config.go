@@ -27,6 +27,7 @@ type Config struct {
 	PlannerThink   string // "auto" (default), "on" or "off"
 	ThinkBudget    int    // max streamed thinking tokens per LLM call; 0 = unlimited
 	ModelKeepAlive string // Ollama keep_alive for warmed models, e.g. "30m"; "-1" = forever
+	NumCtx         int    // Ollama num_ctx override; 0 = built-in default (16384)
 }
 
 // defaultModelKeepAlive keeps a warmed model hot long enough that an
@@ -88,6 +89,10 @@ func InitConfig() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	numCtx, err := resolveNumCtx(fileCfg.NumCtx)
+	if err != nil {
+		return Config{}, err
+	}
 
 	return Config{
 		MaeDir:         maeDir,
@@ -101,6 +106,7 @@ func InitConfig() (Config, error) {
 		PlannerThink:   plannerThink,
 		ThinkBudget:    thinkBudget,
 		ModelKeepAlive: keepAlive,
+		NumCtx:         numCtx,
 	}, nil
 }
 
@@ -207,6 +213,22 @@ func resolveModelKeepAlive(fileVal string) (string, error) {
 		return "", fmt.Errorf("invalid model_keep_alive %q: must be a duration like \"30m\" or \"-1\" (forever)", v)
 	}
 	return v, nil
+}
+
+// Precedence: MAE_NUM_CTX env -> config.json num_ctx -> 0 (built-in default).
+// 0 means "use the default"; a positive value must be a sane window (>=512, <=1M).
+func resolveNumCtx(fileVal int) (int, error) {
+	if v := os.Getenv("MAE_NUM_CTX"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return 0, fmt.Errorf("invalid MAE_NUM_CTX %q: must be a non-negative integer", v)
+		}
+		fileVal = n
+	}
+	if fileVal != 0 && (fileVal < 512 || fileVal > 1<<20) {
+		return 0, fmt.Errorf("invalid num_ctx %d: must be 0 (default) or between 512 and %d", fileVal, 1<<20)
+	}
+	return fileVal, nil
 }
 
 // Precedence: MAE_THINK_BUDGET_TOKENS env -> config.json think_budget_tokens -> 0 (unlimited).

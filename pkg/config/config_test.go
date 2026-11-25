@@ -19,7 +19,7 @@ func setup(t *testing.T) string {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("MAE_HOME", mae)
-	for _, k := range []string{"MAE_PORT", "API_PORT", "MAE_AUTH_TOKEN", "NO_COLOR", "MAE_NO_COLOR", "MAE_PLANNER_THINK", "MAE_THINK_BUDGET_TOKENS", "MAE_MODEL_KEEP_ALIVE"} {
+	for _, k := range []string{"MAE_PORT", "API_PORT", "MAE_AUTH_TOKEN", "NO_COLOR", "MAE_NO_COLOR", "MAE_PLANNER_THINK", "MAE_THINK_BUDGET_TOKENS", "MAE_MODEL_KEEP_ALIVE", "MAE_NUM_CTX"} {
 		t.Setenv(k, "")
 	}
 	return mae
@@ -162,6 +162,40 @@ func TestModelKeepAlive(t *testing.T) {
 		if _, err := InitConfig(); err == nil {
 			t.Errorf("model_keep_alive %q should be rejected", bad)
 		}
+	}
+}
+
+func TestNumCtx(t *testing.T) {
+	mae := setup(t)
+	writeCfg(t, mae, `{}`)
+	cfg, err := InitConfig()
+	if err != nil || cfg.NumCtx != 0 {
+		t.Fatalf("default: err=%v num_ctx=%d, want 0 (built-in default)", err, cfg.NumCtx)
+	}
+
+	writeCfg(t, mae, `{"num_ctx": 8192}`)
+	cfg, err = InitConfig()
+	if err != nil || cfg.NumCtx != 8192 {
+		t.Fatalf("file value: err=%v num_ctx=%d", err, cfg.NumCtx)
+	}
+
+	t.Setenv("MAE_NUM_CTX", "4096")
+	cfg, err = InitConfig()
+	if err != nil || cfg.NumCtx != 4096 {
+		t.Fatalf("env should beat file: err=%v num_ctx=%d", err, cfg.NumCtx)
+	}
+
+	for _, bad := range []string{"-5", "100"} {
+		writeCfg(t, mae, `{"num_ctx": `+bad+`}`)
+		t.Setenv("MAE_NUM_CTX", "")
+		if _, err := InitConfig(); err == nil {
+			t.Errorf("num_ctx %s should be rejected", bad)
+		}
+	}
+	writeCfg(t, mae, `{}`)
+	t.Setenv("MAE_NUM_CTX", "abc")
+	if _, err := InitConfig(); err == nil {
+		t.Error("non-numeric MAE_NUM_CTX should be rejected")
 	}
 }
 

@@ -20,6 +20,7 @@ type NodeConfig struct {
 	PlannerThink   string `json:"planner_think,omitempty"`       // "auto" (default), "on" or "off"
 	ThinkBudget    int    `json:"think_budget_tokens,omitempty"` // max streamed thinking tokens per LLM call; 0 = unlimited
 	ModelKeepAlive string `json:"model_keep_alive,omitempty"`    // Ollama keep_alive for warmed models, e.g. "30m"; "-1" = forever
+	NumCtx         int    `json:"num_ctx,omitempty"`             // Ollama num_ctx override; 0 = built-in default
 }
 
 func defaultNodeConfig() NodeConfig {
@@ -37,6 +38,7 @@ func FromConfig(c config.Config) NodeConfig {
 		PlannerThink:   c.PlannerThink,
 		ThinkBudget:    c.ThinkBudget,
 		ModelKeepAlive: c.ModelKeepAlive,
+		NumCtx:         c.NumCtx,
 	}
 }
 
@@ -89,6 +91,9 @@ func finalizeNodeConfig(cfg NodeConfig, baseCfg config.Config) (NodeConfig, erro
 	}
 	if cfg.ModelKeepAlive == "" {
 		cfg.ModelKeepAlive = baseCfg.ModelKeepAlive
+	}
+	if cfg.NumCtx == 0 {
+		cfg.NumCtx = baseCfg.NumCtx
 	}
 	if cfg.AllowedRoot == "" {
 		cfg.AllowedRoot = filepath.Join(baseCfg.MaeDir, "workspaces")

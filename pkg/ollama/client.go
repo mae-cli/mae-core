@@ -23,8 +23,10 @@ func (e *APIError) Error() string {
 }
 
 type Client struct {
-	baseURL string
-	http    *http.Client
+	baseURL   string
+	http      *http.Client
+	numCtx    int // 0 = package default (defaultNumCtx)
+	keepAlive any // nil = omit (server default); "-1" string becomes -1 (forever)
 }
 
 func NewClient() *Client {
@@ -32,6 +34,35 @@ func NewClient() *Client {
 		baseURL: OllamaEndpoint,
 		http:    &http.Client{},
 	}
+}
+
+// SetNumCtx overrides the default context window sent with chat/generate
+// requests (0 or negative keeps the default).
+func (c *Client) SetNumCtx(n int) {
+	if n > 0 {
+		c.numCtx = n
+	}
+}
+
+// SetKeepAlive sets the keep_alive sent with every request, so a warmed model
+// is not reset to the server default on the first chat call. "-1" means keep
+// forever; empty keeps the server default (omit the field).
+func (c *Client) SetKeepAlive(v string) {
+	switch v {
+	case "":
+		c.keepAlive = nil
+	case "-1":
+		c.keepAlive = -1
+	default:
+		c.keepAlive = v
+	}
+}
+
+func (c *Client) numCtxOrDefault() int {
+	if c.numCtx > 0 {
+		return c.numCtx
+	}
+	return defaultNumCtx
 }
 
 // ── HTTP Helpers ──────────────────────────────────────────────────────────────

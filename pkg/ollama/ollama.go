@@ -22,6 +22,9 @@ const (
 	OllamaEndpoint = "http://localhost:11434"
 )
 
+// DefaultNumCtx is the context window used when no override is configured.
+func DefaultNumCtx() uint64 { return defaultNumCtx }
+
 // Holds the Ollama server settings that control VRAM / KV cache usage.
 type Config struct {
 	NumParallel     int    // KV cache is allocated per slot, so keep at 1 unless needed

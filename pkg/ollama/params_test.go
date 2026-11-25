@@ -54,3 +54,39 @@ func TestEstimateModelMB(t *testing.T) {
 		t.Fatalf("unknown params should still be finite: %d", got)
 	}
 }
+
+func TestEstimateKVMB(t *testing.T) {
+	// 35B Q4 at 16k ctx: 35 * 22KB/token * 16384 * 0.55 / 1024 ≈ 6.9GB
+	got := EstimateKVMB("35B", "Q4_K_M", 16384)
+	if got < 5000 || got > 9000 {
+		t.Fatalf("EstimateKVMB(35B,Q4,16k) = %d MB, want ~5-9GB", got)
+	}
+	// smaller context shrinks the reserve roughly linearly
+	small := EstimateKVMB("35B", "Q4_K_M", 2048)
+	if small == 0 || small > got/4 {
+		t.Fatalf("EstimateKVMB at 2k ctx = %d, want small positive (< 1/4 of 16k)", small)
+	}
+	// unknown params or zero ctx: no estimate
+	if EstimateKVMB("", "Q4_K_M", 16384) != 0 || EstimateKVMB("35B", "Q4_K_M", 0) != 0 {
+		t.Fatal("unknown params / zero ctx must return 0")
+	}
+}
+
+func TestSetKeepAlive(t *testing.T) {
+	c := NewClient()
+	if c.keepAlive != nil {
+		t.Fatal("default must be nil (server default)")
+	}
+	c.SetKeepAlive("30m")
+	if c.keepAlive != "30m" {
+		t.Fatalf("keepAlive = %v, want \"30m\"", c.keepAlive)
+	}
+	c.SetKeepAlive("-1")
+	if c.keepAlive != -1 {
+		t.Fatalf("keepAlive = %v, want -1 (forever)", c.keepAlive)
+	}
+	c.SetKeepAlive("")
+	if c.keepAlive != nil {
+		t.Fatalf("empty must reset to nil, got %v", c.keepAlive)
+	}
+}
