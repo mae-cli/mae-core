@@ -78,20 +78,21 @@ var sequencingPhrases = []string{
 	"step by step", "before that", "afterwards",
 }
 
-// looksMultiStep is the code-side gate for multi_step: the classifier may
-// suggest a plan, but only an explicitly sequential or long goal gets one.
-// (>40 words, or a sequencing phrase)
-func looksMultiStep(goal string) bool {
-	norm := strings.Map(func(r rune) rune {
+// normalizeGoal lowercases the goal and maps punctuation to spaces so
+// phrase matching is insensitive to formatting.
+func normalizeGoal(goal string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' {
 			return r
 		}
 		return ' '
 	}, strings.ToLower(goal))
-	if len(strings.Fields(norm)) > 40 {
-		return true
-	}
-	g := " " + norm + " "
+}
+
+// hasSequencing reports whether the goal explicitly sequences steps
+// ("first ... then ...", "after that", "step by step", ...).
+func hasSequencing(goal string) bool {
+	g := " " + normalizeGoal(goal) + " "
 	for _, p := range sequencingPhrases {
 		if strings.Contains(g, " "+p+" ") {
 			return true
@@ -100,8 +101,22 @@ func looksMultiStep(goal string) bool {
 	return false
 }
 
-// applyMultiStepGate vetoes multi_step when the goal doesn't look multi-step.
+// looksMultiStep is the code-side gate for multi_step: the classifier may
+// suggest a plan, but only an explicitly sequential or long goal gets one.
+// (>40 words, or a sequencing phrase)
+func looksMultiStep(goal string) bool {
+	return len(strings.Fields(normalizeGoal(goal))) > 40 || hasSequencing(goal)
+}
+
+// applyMultiStepGate makes the code gate decisive for explicitly sequential
+// goals (force multi_step on, whatever the classifier said) and a pure veto
+// otherwise: a short, non-sequential goal never gets a plan. A merely long
+// goal (>40 words, no sequencing) is left to the classifier.
 func applyMultiStepGate(c task.ClassificationResult, goal string) task.ClassificationResult {
+	if hasSequencing(goal) {
+		c.MultiStep = true
+		return c
+	}
 	if c.MultiStep && !looksMultiStep(goal) {
 		c.MultiStep = false
 	}
