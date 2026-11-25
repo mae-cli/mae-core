@@ -455,3 +455,37 @@ func TestListTasksLimitClamp(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRestoreConversationKeepsIndividuallyDeletedMessages(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	mustConv(t, s, "c1")
+	for _, m := range []*models.Message{
+		{ID: "m1", ConversationID: "c1", Role: "user", Content: "keep"},
+		{ID: "m2", ConversationID: "c1", Role: "user", Content: "discard"},
+	} {
+		if _, err := s.CreateMessage(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// a turn discarded on its own (e.g. a cancelled run), then the whole
+	// conversation is trashed and restored
+	if err := s.SoftDeleteMessage(ctx, "m2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SoftDeleteConversation(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RestoreConversation(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+
+	conv, err := s.GetConversation(ctx, "c1")
+	if err != nil {
+		t.Fatalf("restored conversation: %v", err)
+	}
+	if len(conv.Messages) != 1 || conv.Messages[0].ID != "m1" {
+		t.Fatalf("messages after restore = %+v, want only m1 (m2 was discarded earlier)", conv.Messages)
+	}
+}

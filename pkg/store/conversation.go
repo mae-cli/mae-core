@@ -229,6 +229,17 @@ func (s *Store) RestoreConversation(ctx context.Context, id string) error {
 	}
 	defer tx.Rollback()
 
+	// Restore only the messages that were deleted together with the
+	// conversation (same deleted_at), so turns discarded earlier
+	// (e.g. cancelled runs) stay gone. Runs before the conversation's
+	// deleted_at is cleared, so the subquery can still read it.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE messages SET deleted_at = NULL
+		WHERE conversation_id = ?
+		  AND deleted_at = (SELECT deleted_at FROM conversations WHERE id = ?)`, id, id); err != nil {
+		return fmt.Errorf("restore messages: %w", err)
+	}
+
 	res, err := tx.ExecContext(ctx, `
 		UPDATE conversations SET deleted_at = NULL
 		WHERE id = ? AND deleted_at IS NOT NULL`, id)
@@ -239,10 +250,6 @@ func (s *Store) RestoreConversation(ctx context.Context, id string) error {
 		return err
 	} else if n == 0 {
 		return ErrConversationNotFound
-	}
-
-	if _, err := tx.ExecContext(ctx, `UPDATE messages SET deleted_at = NULL WHERE conversation_id = ?`, id); err != nil {
-		return fmt.Errorf("restore messages: %w", err)
 	}
 
 	return tx.Commit()
