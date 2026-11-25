@@ -59,6 +59,9 @@ func New(
 		nodes = dispatch.NewLocalNode(registry)
 	}
 
+	ollamaClient := ollama.NewClient()
+	ollamaClient.SetNumCtx(nodeCfg.NumCtx) // 0 keeps the built-in default
+
 	return &Manager{
 		port:         port,
 		cfg:          nodeCfg,
@@ -67,7 +70,7 @@ func New(
 		approvers:    approvers,
 		nodes:        nodes,
 		opts:         opts,
-		ollamaClient: ollama.NewClient(),
+		ollamaClient: ollamaClient,
 		mcpServers:   nodeCfg.MCPServers,
 		ready:        make(chan struct{}),
 		// Note: 'tools' is intentionally initialized in Start() with proper NodeID and mcpmanager.

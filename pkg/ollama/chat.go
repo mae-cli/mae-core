@@ -82,7 +82,7 @@ func (c *Client) Chat(ctx context.Context, modelName string, messages []ChatMess
 
 func (c *Client) ChatThink(ctx context.Context, modelName string, messages []ChatMessage, tools []tools.ToolSpec, opts *chatOptions, think bool) (ChatMessage, error) {
 	if opts == nil {
-		opts = &chatOptions{NumCtx: defaultNumCtx}
+		opts = &chatOptions{NumCtx: c.numCtxOrDefault()}
 	}
 	req := chatRequest{
 		Model:    modelName,

@@ -4,8 +4,12 @@ Ship-with limits for the 0.1 release line. Each item is tracked and worked
 before/at beta where marked.
 
 ## Compute & scheduling
-- **RAM awareness / compute management**: placement is RAM+VRAM aware
-  (`fitsHardware` free-memory offload math). Transient misses (`NoFitMemory`,
+- **RAM awareness / compute management**: placement is RAM+VRAM aware and
+  **KV-aware**: `fitsHardware` reserves weights + estimated KV cache
+  (`ollama.EstimateKVMB` × effective context) against free VRAM + free RAM with
+  offload math. The context window is configurable via `num_ctx` (config,
+  env `MAE_NUM_CTX`; 0 = built-in 16384) and is what both the fit check and
+  Ollama requests use. Transient misses (`NoFitMemory`,
   `NoNodesOnline`) now **queue** instead of failing: the task waits, woken when
   any running task finishes or every 15s (`engine.pickQueued`), with telemetry
   probed on demand at placement time. There is still **no preemption**: a

@@ -37,7 +37,7 @@ func (c *Client) ChatStream(
 		ctx = context.Background()
 	}
 	if opts == nil {
-		opts = &chatOptions{NumCtx: defaultNumCtx}
+		opts = &chatOptions{NumCtx: c.numCtxOrDefault()}
 	}
 
 	payload, err := json.Marshal(chatRequest{

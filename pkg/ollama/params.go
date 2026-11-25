@@ -55,3 +55,19 @@ func EstimateModelMB(vramMb uint64, params, quant string) uint64 {
 	multiplier := quantMultiplier(quant)
 	return uint64(paramsBillions * multiplier * 1024.0)
 }
+
+// EstimateKVMB approximates the KV-cache footprint in MB for ctxTokens tokens.
+// Per-token KV (K+V, f16) is roughly 22KB per billion parameters, scaled by the
+// quant multiplier as a proxy for KV quantization. Unknown param counts or a
+// zero ctx return 0 (no estimate) — the weights check still applies.
+func EstimateKVMB(params, quant string, ctxTokens uint64) uint64 {
+	if strings.TrimSpace(params) == "" || ctxTokens == 0 {
+		return 0
+	}
+	paramsBillions := parseParamCount(params)
+	if paramsBillions >= 999.0 { // unknown size marker from parseParamCount
+		return 0
+	}
+	perTokenKB := paramsBillions * 22
+	return uint64(perTokenKB * float64(ctxTokens) * quantMultiplier(quant) / 1024.0)
+}

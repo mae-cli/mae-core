@@ -25,6 +25,7 @@ func (e *APIError) Error() string {
 type Client struct {
 	baseURL string
 	http    *http.Client
+	numCtx  int // 0 = package default (defaultNumCtx)
 }
 
 func NewClient() *Client {
@@ -32,6 +33,21 @@ func NewClient() *Client {
 		baseURL: OllamaEndpoint,
 		http:    &http.Client{},
 	}
+}
+
+// SetNumCtx overrides the default context window sent with chat/generate
+// requests (0 or negative keeps the default).
+func (c *Client) SetNumCtx(n int) {
+	if n > 0 {
+		c.numCtx = n
+	}
+}
+
+func (c *Client) numCtxOrDefault() int {
+	if c.numCtx > 0 {
+		return c.numCtx
+	}
+	return defaultNumCtx
 }
 
 // ── HTTP Helpers ──────────────────────────────────────────────────────────────

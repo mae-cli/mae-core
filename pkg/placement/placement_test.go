@@ -152,24 +152,24 @@ func TestModelFootprintMB(t *testing.T) {
 
 func TestFitsHardware(t *testing.T) {
 	cpuNode := &node.Snapshot{VramTotalMb: 0}
-	if !fitsHardware(cpuNode, &node.ModelInfo{Params: "70B", Quant: "Q8_0"}, true) {
+	if !fitsHardware(cpuNode, &node.ModelInfo{Params: "70B", Quant: "Q8_0"}, true, 0) {
 		t.Fatal("CPU-only nodes always pass")
 	}
 	gpu := &node.Snapshot{VramTotalMb: 16000}
 	fits := &node.ModelInfo{VramMb: 8000} // 8000 <= 16000*0.6=9600
-	if !fitsHardware(gpu, fits, true) {
+	if !fitsHardware(gpu, fits, true, 0) {
 		t.Fatal("8GB model should fit a 16GB card leaving room")
 	}
 	tooBig := &node.ModelInfo{VramMb: 12000}
-	if fitsHardware(gpu, tooBig, true) {
+	if fitsHardware(gpu, tooBig, true, 0) {
 		t.Fatal("12GB model should not fit when leaving room (limit 9.6GB)")
 	}
-	if !fitsHardware(gpu, tooBig, false) {
+	if !fitsHardware(gpu, tooBig, false, 0) {
 		t.Fatal("12GB model fits without leaving room")
 	}
 	// byte-unit guard: a value above 1TB in MB units is treated as bytes
 	huge := &node.ModelInfo{VramMb: 8000 * 1024 * 1024} // 8GB expressed in bytes
-	if !fitsHardware(gpu, huge, false) {
+	if !fitsHardware(gpu, huge, false, 0) {
 		t.Fatal("byte-scale value should be normalised to MB and fit")
 	}
 }
@@ -180,29 +180,29 @@ func TestFitsHardwareVRAMOffload(t *testing.T) {
 
 	// 14GB model: must NOT be judged against total VRAM (old bug); 4GB VRAM +
 	// 10GB RAM offload fits in 24GB free RAM
-	if !fitsHardware(gpu, &node.ModelInfo{VramMb: 14000}, false) {
+	if !fitsHardware(gpu, &node.ModelInfo{VramMb: 14000}, false, 0) {
 		t.Fatal("14GB model should fit via 4GB free VRAM + 10GB RAM offload")
 	}
 	// 30GB model: 4GB VRAM + 26GB offload > 24GB free RAM -> no fit
-	if fitsHardware(gpu, &node.ModelInfo{VramMb: 30000}, false) {
+	if fitsHardware(gpu, &node.ModelInfo{VramMb: 30000}, false, 0) {
 		t.Fatal("30GB model must not fit: offload needs 26GB but only ~24GB RAM free")
 	}
 
 	// tight RAM: 4GB free VRAM, 2GB free RAM
 	tight := &node.Snapshot{VramTotalMb: 16000, VramUsedMb: 12000, RamTotalMb: 20480, RamUsedMb: 18432}
-	if !fitsHardware(tight, &node.ModelInfo{VramMb: 6000}, false) {
+	if !fitsHardware(tight, &node.ModelInfo{VramMb: 6000}, false, 0) {
 		t.Fatal("6GB model should fit: 4GB VRAM + 2GB offload = 2GB free RAM")
 	}
-	if fitsHardware(tight, &node.ModelInfo{VramMb: 7000}, false) {
+	if fitsHardware(tight, &node.ModelInfo{VramMb: 7000}, false, 0) {
 		t.Fatal("7GB model must not fit: 3GB offload > 2GB free RAM")
 	}
 
 	// CPU-only node with known RAM: whole footprint must fit in free RAM
 	cpu := &node.Snapshot{RamTotalMb: 16384, RamUsedMb: 8192}
-	if !fitsHardware(cpu, &node.ModelInfo{VramMb: 8000}, false) {
+	if !fitsHardware(cpu, &node.ModelInfo{VramMb: 8000}, false, 0) {
 		t.Fatal("8GB model should fit in 8GB free RAM")
 	}
-	if fitsHardware(cpu, &node.ModelInfo{VramMb: 8200}, false) {
+	if fitsHardware(cpu, &node.ModelInfo{VramMb: 8200}, false, 0) {
 		t.Fatal("8.2GB model must not fit in 8GB free RAM")
 	}
 }
@@ -222,23 +222,23 @@ func TestGetVRAMFree(t *testing.T) {
 func TestFitsHardwareRAMFallback(t *testing.T) {
 	// CPU-only node with known RAM: model must fit in free RAM
 	node16 := &node.Snapshot{RamTotalMb: 16384, RamUsedMb: 8192} // 8GB free
-	if !fitsHardware(node16, &node.ModelInfo{VramMb: 7000}, false) {
+	if !fitsHardware(node16, &node.ModelInfo{VramMb: 7000}, false, 0) {
 		t.Fatal("7GB model should fit in 8GB free RAM")
 	}
-	if fitsHardware(node16, &node.ModelInfo{VramMb: 9000}, false) {
+	if fitsHardware(node16, &node.ModelInfo{VramMb: 9000}, false, 0) {
 		t.Fatal("9GB model must not fit in 8GB free RAM")
 	}
-	if fitsHardware(node16, &node.ModelInfo{VramMb: 6000}, true) {
+	if fitsHardware(node16, &node.ModelInfo{VramMb: 6000}, true, 0) {
 		t.Fatal("6GB model must not fit when leaving room (60% of 8GB = 4.8GB)")
 	}
 	// unknown hardware (no RAM totals): allow the attempt
 	unknown := &node.Snapshot{}
-	if !fitsHardware(unknown, &node.ModelInfo{VramMb: 100000}, true) {
+	if !fitsHardware(unknown, &node.ModelInfo{VramMb: 100000}, true, 0) {
 		t.Fatal("unknown hardware should allow the attempt")
 	}
 	// over-used RAM reports zero free
 	loaded := &node.Snapshot{RamTotalMb: 8000, RamUsedMb: 9000}
-	if fitsHardware(loaded, &node.ModelInfo{VramMb: 100}, false) {
+	if fitsHardware(loaded, &node.ModelInfo{VramMb: 100}, false, 0) {
 		t.Fatal("over-used RAM must report 0 free")
 	}
 }
@@ -295,5 +295,19 @@ func TestPickCapabilityMissIsNotFitMiss(t *testing.T) {
 	res := Pick([]*node.Node{n}, task.StepRequirements{}, nil)
 	if res.Reason != NoMatchingModel {
 		t.Fatalf("reason = %v, want NoMatchingModel", res.Reason)
+	}
+}
+
+func TestFitsHardwareKVReserve(t *testing.T) {
+	// 16GB VRAM, 16GB RAM with 14GB used -> 2GB free RAM
+	n := &node.Snapshot{VramTotalMb: 16000, RamTotalMb: 16384, RamUsedMb: 14336}
+	m := &node.ModelInfo{Name: "gemma4:26b", Params: "26B", Quant: "QAT", VramMb: 15000}
+	// weights 15GB + KV@16k (~5.5GB) = ~20.5GB: needs 16GB VRAM + 4.5GB RAM > 2GB free -> no fit
+	if fitsHardware(n, m, false, 0) {
+		t.Fatal("26B with 16k context must not fit on 16GB VRAM + 2GB free RAM")
+	}
+	// a smaller context window shrinks the KV reserve enough to fit
+	if !fitsHardware(n, m, false, 2048) {
+		t.Fatal("26B with 2k context should fit (small KV reserve)")
 	}
 }

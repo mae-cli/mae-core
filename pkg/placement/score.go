@@ -64,7 +64,7 @@ func scoreWorker(
 
 	s := placementScore{
 		warm: warm,
-		fits: warm || fitsHardware(info, model, false),
+		fits: warm || fitsHardware(info, model, false, req.ContextTokens),
 		gpu:  req.PreferGPU && hasGPU,
 	}
 	if req.PreferCapable {

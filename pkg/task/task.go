@@ -49,6 +49,7 @@ type StepRequirements struct {
 	NeedsTools       bool     // hard: step requires tool execution capabilities
 	AllowedTools     []string // specific tool IDs required by the step
 	MinContextTokens uint64   // minimum effective context window size
+	ContextTokens    uint64   // effective context window to reserve KV cache for; 0 = default num_ctx
 }
 
 // Converts stored conversation messages (DB rows) into

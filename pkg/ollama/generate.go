@@ -53,7 +53,7 @@ type generateResponse struct {
 // Calls Ollama's single-turn /api/generate completion endpoint
 func (c *Client) Generate(ctx context.Context, modelName string, prompt string, system string, opts *chatOptions) (*generateResponse, error) {
 	if opts == nil {
-		opts = &chatOptions{NumCtx: defaultNumCtx}
+		opts = &chatOptions{NumCtx: c.numCtxOrDefault()}
 	}
 
 	req := generateRequest{
