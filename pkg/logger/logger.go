@@ -23,6 +23,11 @@ func ConsoleOut() io.Writer {
 	return consoleOut
 }
 
+// Returns the currently configured console error writer.
+func ConsoleErr() io.Writer {
+	return consoleErr
+}
+
 // -----------------------------------------------------------------------------
 // Stream Configuration & Options
 // -----------------------------------------------------------------------------

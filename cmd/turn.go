@@ -67,12 +67,12 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 			switch c.Type {
 			case task.ChunkStatus:
 				ensureOutputNewline()
-				logger.PrintInfo("%s", c.Content)
+				logger.PrintStderrInfo("%s", c.Content)
 
 			case task.ChunkThinking:
 				// streamed reasoning only under --verbose
 				if opts.verbose && c.Content != "" {
-					logger.PrintInfo("thinking: %s", oneLine(c.Content, 120))
+					logger.PrintStderrInfo("thinking: %s", oneLine(c.Content, 120))
 				}
 
 			case task.ChunkToken:
@@ -90,9 +90,9 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 				callStart = time.Now()
 
 				if opts.verbose && c.Content != "" {
-					logger.PrintInfo("Calling %s %s", c.Skill, oneLine(c.Content, 120))
+					logger.PrintStderrInfo("Calling %s %s", c.Skill, oneLine(c.Content, 120))
 				} else {
-					logger.PrintInfo("Calling %s...", c.Skill)
+					logger.PrintStderrInfo("Calling %s...", c.Skill)
 				}
 
 			case task.ChunkToolResult:
@@ -111,7 +111,7 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 					}
 					logger.PrintErr("loading %s failed: %s", c.Model, oneLine(reason, limit))
 				} else {
-					logger.PrintOK("%s done%s", c.Skill, tookSuffix(took))
+					logger.PrintStderrOK("%s done%s", c.Skill, tookSuffix(took))
 				}
 
 				fmt.Fprintln(os.Stderr)
@@ -137,10 +137,10 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 		if toolCalls > 1 {
 			subject = fmt.Sprintf("all %d tool calls", toolCalls)
 		}
-		logger.PrintWarn("%s failed; the answer above may not be based on tool results\n", subject)
+		logger.PrintStderrWarn("%s failed; the answer above may not be based on tool results\n", subject)
 
 	case toolFailures > 0:
-		logger.PrintWarn("%d of %s failed\n", toolFailures, plural(toolCalls, "tool call"))
+		logger.PrintStderrWarn("%d of %s failed\n", toolFailures, plural(toolCalls, "tool call"))
 	}
 
 	if res.Status == task.StatusCompleted && res.Model != "" && flagVerbose {
@@ -149,7 +149,7 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 		if toolCalls > 0 {
 			parts = append(parts, plural(toolCalls, "tool call"))
 		}
-		logger.PrintInfo("%s", strings.Join(parts, " · "))
+		logger.PrintStderrInfo("%s", strings.Join(parts, " · "))
 	}
 
 	fmt.Fprintln(os.Stderr)

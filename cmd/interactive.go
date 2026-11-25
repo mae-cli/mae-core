@@ -19,7 +19,7 @@ func interactiveLoop(ctx context.Context, svc *chat.Service, convID, first strin
 	sent := 0
 	defer func() {
 		if sent > 0 {
-			logger.PrintInfo("Resume with: mae run -i -c   (or --chat %s)", convID)
+			logger.PrintStderrInfo("Resume with: mae run -i -c   (or --chat %s)", convID)
 			fmt.Fprintln(os.Stderr)
 		}
 	}()
@@ -37,7 +37,7 @@ func interactiveLoop(ctx context.Context, svc *chat.Service, convID, first strin
 
 		switch {
 		case errors.Is(err, context.Canceled):
-			logger.PrintInfo("Interrupted")
+			logger.PrintStderrInfo("Interrupted")
 			fmt.Fprintln(os.Stderr)
 		case err != nil:
 			fmt.Fprintf(os.Stderr, "error: %v\n\n", err)
