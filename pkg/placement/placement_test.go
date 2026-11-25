@@ -1,6 +1,7 @@
 package placement
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/mae-cli/mae-core/pkg/node"
@@ -182,5 +183,64 @@ func TestGetVRAMFree(t *testing.T) {
 	}
 	if got := getVRAMFree(&node.Snapshot{VramTotalMb: 100, VramUsedMb: 200}); got != 0 {
 		t.Fatalf("over-used free = %d, want 0", got)
+	}
+}
+
+func TestFitsHardwareRAMFallback(t *testing.T) {
+	// CPU-only node with known RAM: model must fit in free RAM
+	node16 := &node.Snapshot{RamTotalMb: 16384, RamUsedMb: 8192} // 8GB free
+	if !fitsHardware(node16, &node.ModelInfo{VramMb: 7000}, false) {
+		t.Fatal("7GB model should fit in 8GB free RAM")
+	}
+	if fitsHardware(node16, &node.ModelInfo{VramMb: 9000}, false) {
+		t.Fatal("9GB model must not fit in 8GB free RAM")
+	}
+	if fitsHardware(node16, &node.ModelInfo{VramMb: 6000}, true) {
+		t.Fatal("6GB model must not fit when leaving room (60% of 8GB = 4.8GB)")
+	}
+	// unknown hardware (no RAM totals): allow the attempt
+	unknown := &node.Snapshot{}
+	if !fitsHardware(unknown, &node.ModelInfo{VramMb: 100000}, true) {
+		t.Fatal("unknown hardware should allow the attempt")
+	}
+	// over-used RAM reports zero free
+	loaded := &node.Snapshot{RamTotalMb: 8000, RamUsedMb: 9000}
+	if fitsHardware(loaded, &node.ModelInfo{VramMb: 100}, false) {
+		t.Fatal("over-used RAM must report 0 free")
+	}
+}
+
+func TestPickFailsClearlyWhenNothingFits(t *testing.T) {
+	// 8GB GPU, only a 70B Q4 model (~39GB) installed: capability matches,
+	// memory does not -> clear NoFitMemory, not a silent over-VRAM pick
+	big := mkModel("big:70b", "70B", "Q4_K_M", 0)
+	n := mkNode("n1", true, 8000, 0, nil, big)
+	res := Pick([]*node.Node{n}, task.StepRequirements{}, nil)
+	if res.Reason != NoFitMemory {
+		t.Fatalf("reason = %v, want NoFitMemory", res.Reason)
+	}
+	if res.Node != nil {
+		t.Fatal("no node should be selected when nothing fits")
+	}
+	if msg := res.Reason.Message(); msg == "" || !strings.Contains(msg, "smaller model") {
+		t.Fatalf("user-facing message unclear: %q", msg)
+	}
+
+	// same node with a small model added: placement succeeds again
+	small := mkModel("small:1b", "1B", "Q4_K_M", 700)
+	n2 := mkNode("n1", true, 8000, 0, nil, big, small)
+	res = Pick([]*node.Node{n2}, task.StepRequirements{}, nil)
+	if res.Reason != PlacementOK || res.ModelName != "small:1b" {
+		t.Fatalf("with a fitting model: reason=%v model=%q", res.Reason, res.ModelName)
+	}
+}
+
+func TestPickCapabilityMissIsNotFitMiss(t *testing.T) {
+	// embedding model vs chat request: NoMatchingModel, not NoFitMemory
+	embed := &node.ModelInfo{Name: "nomic-embed", IsEmbedding: true}
+	n := mkNode("n1", true, 8000, 0, nil, embed)
+	res := Pick([]*node.Node{n}, task.StepRequirements{}, nil)
+	if res.Reason != NoMatchingModel {
+		t.Fatalf("reason = %v, want NoMatchingModel", res.Reason)
 	}
 }

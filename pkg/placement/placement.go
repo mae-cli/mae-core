@@ -16,6 +16,7 @@ import (
 func Pick(nodes []*node.Node, req task.StepRequirements, load map[string]int) Result {
 	anyOnline := false
 	sawToolMiss := false
+	sawFitMiss := false
 	var best *node.Node
 	var bestModelName string
 	var bestScore placementScore
@@ -43,9 +44,12 @@ func Pick(nodes []*node.Node, req task.StepRequirements, load map[string]int) Re
 			}
 		}
 
-		model := filterAndSelectModel(info, req)
+		model, fitMiss := filterAndSelectModel(info, req)
 		if model == nil {
-			log.Printf("placement: skip %s: no matching model (%d available)", e.ID, len(info.AvailableModels))
+			if fitMiss {
+				sawFitMiss = true
+			}
+			log.Printf("placement: skip %s: no matching model (%d available, fitMiss=%v)", e.ID, len(info.AvailableModels), fitMiss)
 			continue
 		}
 
@@ -65,6 +69,8 @@ func Pick(nodes []*node.Node, req task.StepRequirements, load map[string]int) Re
 			return Result{Reason: NoNodesOnline}
 		case sawToolMiss:
 			return Result{Reason: NoMatchingTool}
+		case sawFitMiss:
+			return Result{Reason: NoFitMemory}
 		default:
 			return Result{Reason: NoMatchingModel}
 		}
@@ -119,13 +125,20 @@ func DeriveCategory(m *node.ModelInfo) agent.IntentCategory {
 
 // ─── Model selection ──────────────────────────────────────────────────────────
 
-// Prefers a model that fits the hardware, and falls back
-// to one that doesn't if nothing fits.
-func filterAndSelectModel(info *node.Snapshot, req task.StepRequirements) *node.ModelInfo {
+// Picks the best model matching req that also fits the hardware. fitMiss
+// reports that models matched the request but were too big for the free
+// memory — the caller turns that into a clear "doesn't fit" error instead
+// of silently trying an over-sized model.
+func filterAndSelectModel(info *node.Snapshot, req task.StepRequirements) (model *node.ModelInfo, fitMiss bool) {
 	if m := selectModel(info, req, true); m != nil {
-		return m
+		return m, false
 	}
-	return selectModel(info, req, false) // nothing fits: allow it anyway
+	for _, m := range info.AvailableModels {
+		if modelMatches(m, req) && !fitsHardware(info, m, req.PreferCapable) {
+			return nil, true
+		}
+	}
+	return nil, false
 }
 
 func selectModel(info *node.Snapshot, req task.StepRequirements, requireFit bool) *node.ModelInfo {
@@ -207,23 +220,34 @@ func modelMatches(m *node.ModelInfo, req task.StepRequirements) bool {
 	return true
 }
 
-// Reports whether a model can run on the node's GPU.
-// CPU-only nodes always pass (RAM limits aren't tracked yet).
-// TODO: track ram limit
+// Reports whether a model can run on the node's hardware: GPU VRAM when a
+// GPU is present, otherwise system RAM headroom when known. Unknown
+// hardware (no VRAM, no RAM totals) is allowed to attempt.
 func fitsHardware(info *node.Snapshot, m *node.ModelInfo, leaveRoom bool) bool {
-	if info.VramTotalMb == 0 {
-		return true // CPU nodes can attempt to load models in RAM
-	}
 	size := ModelFootprintMB(m)
 	// Check if size was passed in bytes by mistake (> 1TB in MB units)
 	if size > 1_000_000 {
 		size = size / (1024 * 1024)
 	}
-	limit := info.VramTotalMb
-	if leaveRoom {
-		limit = limit * 60 / 100 // ~9.8GB on a 16GB card, leaves room for a second model
+	if info.VramTotalMb > 0 {
+		limit := info.VramTotalMb
+		if leaveRoom {
+			limit = limit * 60 / 100 // ~9.8GB on a 16GB card, leaves room for a second model
+		}
+		return uint64(size) <= limit
 	}
-	return uint64(size) <= limit
+	if info.RamTotalMb > 0 {
+		used := info.RamUsedMb
+		if used > info.RamTotalMb {
+			used = info.RamTotalMb
+		}
+		limit := info.RamTotalMb - used
+		if leaveRoom {
+			limit = limit * 60 / 100
+		}
+		return uint64(size) <= limit
+	}
+	return true // hardware unknown: allow the attempt
 }
 
 // ─── helpers ────────────────────────────────────────────────────────────

@@ -12,6 +12,7 @@ const (
 	NoMatchingModel
 	NoMatchingTool
 	NoMatchingGPU
+	NoFitMemory // a model matched the request but exceeds free VRAM/RAM
 )
 
 func (f status) String() string {
@@ -26,6 +27,8 @@ func (f status) String() string {
 		return "a required tool is unavailable"
 	case NoMatchingGPU:
 		return "no GPU with enough free VRAM"
+	case NoFitMemory:
+		return "no installed model fits the free memory (VRAM/RAM)"
 	default:
 		return fmt.Sprintf("unknown(%d)", int(f))
 	}
@@ -42,6 +45,8 @@ func (f status) Message() string {
 		return "A tool this task needs isn't available."
 	case NoMatchingGPU:
 		return "This task needs a GPU with more free memory than is available."
+	case NoFitMemory:
+		return "No installed model fits in the free memory on this machine. Pull a smaller model (e.g. a Q4 variant) or free memory, then retry."
 	default:
 		return f.String()
 	}
