@@ -51,6 +51,19 @@ func checkFilePerms(path string, forbidden os.FileMode, why string) error {
 	return nil
 }
 
+// lineCol converts a 1-based byte offset into a 1-based line/column pair.
+func lineCol(data []byte, offset int64) (line, col int) {
+	line, col = 1, 1
+	for i := int64(0); i < offset && i < int64(len(data)); i++ {
+		if data[i] == '\n' {
+			line, col = line+1, 1
+		} else {
+			col++
+		}
+	}
+	return line, col
+}
+
 func loadConfigFile(path string) (fileConfig, error) {
 	// config.json must not be writable by group/others (e.g. 0666).
 	if err := checkFilePerms(path, 0o022, "writable by group or others"); err != nil {
@@ -66,6 +79,11 @@ func loadConfigFile(path string) (fileConfig, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields() // rejects legacy flat keys and typos like {"prot": ...}
 	if err := dec.Decode(&cfg); err != nil {
+		var syn *json.SyntaxError
+		if errors.As(err, &syn) {
+			line, col := lineCol(data, syn.Offset)
+			return fileConfig{}, fmt.Errorf("parse %s: %w (line %d, column %d)", path, err, line, col)
+		}
 		return fileConfig{}, fmt.Errorf("parse %s: %w", path, err)
 	}
 	if dec.More() {
