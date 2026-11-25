@@ -32,6 +32,49 @@ type Engine struct {
 	registry    *task.TaskRegistry
 	runner      Runner
 	Remote      dispatch.RemoteOpener
+
+	// Scheduler queue: placementWake is signalled whenever any task finishes
+	// (memory/load may have changed); placementRetry is the fallback re-probe
+	// interval while a placement is queued.
+	placementWake  chan struct{}
+	placementRetry time.Duration
+}
+
+// placementRetryInterval is how often a queued placement re-probes. Telemetry
+// itself is refreshed on demand inside PickWorkerForStep (TTL-bounded).
+const placementRetryInterval = 15 * time.Second
+
+// notifyPlacement wakes any queued placement (non-blocking).
+func (e *Engine) notifyPlacement() {
+	select {
+	case e.placementWake <- struct{}{}:
+	default:
+	}
+}
+
+// pickQueued retries placement until it succeeds, the failure is permanent, or
+// ctx is cancelled. Transient reasons (NoFitMemory, NoNodesOnline) mean "not
+// right now": the task waits — woken when any running task finishes, or every
+// placementRetry — instead of failing. notify, if set, reports the queueing.
+func (e *Engine) pickQueued(ctx context.Context, req task.StepRequirements, notify func(string), what string) (placement.Result, error) {
+	first := true
+	for {
+		p := e.nodes.PickWorkerForStep(req)
+		if p.Reason == placement.PlacementOK || !p.Reason.Transient() {
+			return p, nil
+		}
+		if first && notify != nil {
+			notify(fmt.Sprintf("queued: %s — waiting for capacity", p.Reason.Message()))
+		}
+		first = false
+		log.Printf("placement: %s queued (reason=%v); waiting", what, p.Reason)
+		select {
+		case <-ctx.Done():
+			return p, ctx.Err()
+		case <-e.placementWake:
+		case <-time.After(e.placementRetry):
+		}
+	}
 }
 
 func NewEngine(
@@ -43,12 +86,14 @@ func NewEngine(
 	reg *task.TaskRegistry,
 ) *Engine {
 	return &Engine{
-		runner:    r,
-		cfg:       cfg,
-		approvers: approvers,
-		nodes:     nodes,
-		store:     st,
-		registry:  reg,
+		runner:         r,
+		cfg:            cfg,
+		approvers:      approvers,
+		nodes:          nodes,
+		store:          st,
+		registry:       reg,
+		placementWake:  make(chan struct{}, 1),
+		placementRetry: placementRetryInterval,
 	}
 }
 
@@ -77,7 +122,19 @@ func (e *Engine) Run(ctx context.Context, t *task.Spec, stream task.TaskStream) 
 		p = e.nodes.PickWorkerForStep(wr)
 	}
 	if p.Reason != placement.PlacementOK || p.Node == nil || p.Node.Snapshot == nil {
-		return fmt.Errorf("%w: %v", task.ErrNoPlacement, p.Reason)
+		if p.Reason.Transient() { // not right now: queue instead of failing
+			notify := func(s string) {
+				_ = stream.Send(&task.Chunk{Type: task.ChunkStatus, TaskID: t.ID, Content: s})
+			}
+			qp, qerr := e.pickQueued(ctx, wr, notify, "task "+t.ID)
+			if qerr != nil {
+				return qerr
+			}
+			p = qp
+		}
+		if p.Reason != placement.PlacementOK || p.Node == nil || p.Node.Snapshot == nil {
+			return fmt.Errorf("%w: %v", task.ErrNoPlacement, p.Reason)
+		}
 	}
 	worker := p.Node
 	snap := worker.Snapshot
@@ -342,6 +399,7 @@ func (e *Engine) consume(parentID string, ph phaseSpec, stream dispatch.RecvStre
 	}
 
 	finish := func(err error) (string, error) {
+		e.notifyPlacement() // a finished task may have freed memory/load
 		end(gen, err)
 		end(call, err)
 		for model, id := range loads {

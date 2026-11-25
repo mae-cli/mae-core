@@ -15,6 +15,12 @@ const (
 	NoFitMemory // a model matched the request but exceeds free VRAM/RAM
 )
 
+// Transient reports whether the reason may clear on its own (memory freed,
+// Ollama restarted) — such placements queue instead of failing immediately.
+func (f status) Transient() bool {
+	return f == NoFitMemory || f == NoNodesOnline
+}
+
 func (f status) String() string {
 	switch f {
 	case PlacementOK:

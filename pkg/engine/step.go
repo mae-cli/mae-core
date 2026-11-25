@@ -23,6 +23,20 @@ func (e *Engine) runStep(ctx context.Context, st models.PlanStep, prompt, parent
 		req.TargetRole = agent.RoleChat
 		p = e.nodes.PickWorkerForStep(req)
 	}
+	if p.Reason != placement.PlacementOK && p.Reason.Transient() {
+		// Not right now: queue the step until capacity frees up.
+		var notify func(string)
+		if fwd != nil {
+			notify = func(s string) { fwd(&task.Chunk{Type: task.ChunkStatus, Content: s}) }
+		}
+		qp, qerr := e.pickQueued(ctx, req, notify, "step "+st.ID)
+		if qerr != nil {
+			err = qerr
+			e.failPhase(parentID, phaseSpec{Name: name, Input: st.Goal}, err)
+			return "", "", "", err
+		}
+		p = qp
+	}
 	if p.Reason != placement.PlacementOK {
 		err = fmt.Errorf("no placement (reason=%v)", p.Reason)
 		e.failPhase(parentID, phaseSpec{Name: name, Input: st.Goal}, err)

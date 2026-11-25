@@ -4,10 +4,12 @@ Ship-with limits for the 0.1 release line. Each item is tracked and worked
 before/at beta where marked.
 
 ## Compute & scheduling
-- **RAM awareness / compute management**: placement fails *clearly* when no
-  installed model fits the available GPU VRAM / system RAM (see
-  `placement.NoFitMemory`), but there is **no scheduler yet** — mae does not
-  queue or preempt to make a model fit.
+- **RAM awareness / compute management**: placement is RAM+VRAM aware
+  (`fitsHardware` free-memory offload math). Transient misses (`NoFitMemory`,
+  `NoNodesOnline`) now **queue** instead of failing: the task waits, woken when
+  any running task finishes or every 15s (`engine.pickQueued`), with telemetry
+  probed on demand at placement time. There is still **no preemption**: a
+  running task is never evicted to make room for another.
 - **Smarter routing / planning / coding quality**: ongoing tuning, not a
   milestone. Use `eval/run.sh` and diff `eval/results/*.jsonl` across
   models/configs to measure. Current policy: per-step routing picks the best
