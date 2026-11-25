@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -20,13 +20,36 @@ import (
 	"time"
 )
 
-// Embed gVisor tar.zstd archive directly into the binary
+// Embed the assets dir into the binary. gvisor.tar.zstd is a local,
+// gitignored artifact, so on a fresh clone only extensions.json is present
+// and the build still succeeds; sandbox setup then fails with a clear
+// message (see gvisorAsset) instead of a compile error.
 //
-//go:embed assets/gvisor.tar.zstd
-var embeddedGvisorTar []byte
+//go:embed assets
+var assetsFS embed.FS
 
-//go:embed assets/extensions.json
-var embeddedExtensions []byte
+var embeddedExtensions = mustAsset("extensions.json")
+
+func mustAsset(name string) []byte {
+	b, err := assetsFS.ReadFile("assets/" + name)
+	if err != nil {
+		panic(fmt.Sprintf("embedded asset assets/%s: %v", name, err))
+	}
+	return b
+}
+
+// gvisorAsset returns the embedded gVisor archive, or a clear error when the
+// gitignored gvisor.tar.zstd was never placed in pkg/tools/assets/.
+func gvisorAsset() ([]byte, error) {
+	b, err := assetsFS.ReadFile("assets/gvisor.tar.zstd")
+	if err != nil {
+		return nil, fmt.Errorf("gvisor.tar.zstd is not embedded: place it at pkg/tools/assets/gvisor.tar.zstd and rebuild (eval/build.sh checks this): %w", err)
+	}
+	if len(b) == 0 {
+		return nil, errors.New("embedded gvisor.tar.zstd is empty: replace the placeholder at pkg/tools/assets/gvisor.tar.zstd with the real archive and rebuild")
+	}
+	return b, nil
+}
 
 type RunnerConfig struct {
 	Image     string   `json:"image"`
@@ -109,8 +132,14 @@ func ensureGvisorExtracted() (string, error) {
 		targetDir := filepath.Join(cacheDir, "mae", "gvisor")
 		targetRunsc := filepath.Join(targetDir, "runsc")
 
+		tarBytes, err := gvisorAsset()
+		if err != nil {
+			gvisorErr = err
+			return
+		}
+
 		// Version hashing to avoid unnecessary extractions
-		hash := sha256.Sum256(embeddedGvisorTar)
+		hash := sha256.Sum256(tarBytes)
 		versionTag := hex.EncodeToString(hash[:8])
 		versionFile := filepath.Join(targetDir, ".version")
 
@@ -126,7 +155,7 @@ func ensureGvisorExtracted() (string, error) {
 		}
 
 		tarPath := filepath.Join(targetDir, "gvisor.tar.zstd")
-		if err := os.WriteFile(tarPath, embeddedGvisorTar, 0644); err != nil {
+		if err := os.WriteFile(tarPath, tarBytes, 0644); err != nil {
 			gvisorErr = fmt.Errorf("failed to write gvisor archive: %w", err)
 			return
 		}

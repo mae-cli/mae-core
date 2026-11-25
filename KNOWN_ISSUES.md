@@ -28,6 +28,13 @@ before/at beta where marked.
   extract the JSON object from prose/fences and cover the observed small-model
   failures. No further work planned before v0.1.
 
+## Build & packaging
+- **gVisor runsc asset**: `pkg/tools/assets/gvisor.tar.zstd` is a local,
+  gitignored artifact. Fresh clones now build fine (the assets dir embeds the
+  checked-in `extensions.json`); sandboxed execution fails with a clear
+  "not embedded" error until you place the real archive there —
+  `eval/build.sh` checks for it.
+
 ## Protocol & UX
 - **Timeouts policy**: written down in the doc comment on the
   `toolCallTimeout` const in `pkg/agent/agent.go`. In short: human approval
