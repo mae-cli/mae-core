@@ -17,6 +17,13 @@ before/at beta where marked.
   coding/reasoning tasks prefer the most capable model that fits. Independent
   plan steps run concurrently (cap `maxParallelPlanSteps` in `engine.runPlan`);
   still missing: a **scheduler** — see above.
+- **Model residency & diagnostics**: scoring is warm-first by default, but
+  `PreferCapable` roles (planner/coding/reasoning) rank size above warmth
+  (`placementScore.betterThan`). Warmed models get `model_keep_alive`
+  (config, env `MAE_MODEL_KEEP_ALIVE`, default `30m`; `-1` = forever) so an
+  in-flight plan is not evicted by the server's 5m default; idle eviction is
+  left to Ollama (VRAM-first spill). System diagnostics are probed on demand at
+  placement time (`localNode.SetRefresher`, 2s TTL), not polled periodically.
 
 ## Model behavior
 - **Planner `think` policy**: implemented. `planner_think` in config.json

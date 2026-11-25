@@ -24,7 +24,7 @@ var (
 
 // Starts a warm-up for model, or joins one already running.
 // It uses its own context so one cancelled task doesn't fail the others.
-func joinLoad(c *ollama.Client, model string) *load {
+func joinLoad(c *ollama.Client, model string, keepAlive any) *load {
 	inflightMu.Lock()
 	defer inflightMu.Unlock()
 	if l, ok := inflight[model]; ok {
@@ -40,8 +40,9 @@ func joinLoad(c *ollama.Client, model string) *load {
 		warmMu.Lock()
 		// Another warm-up may have loaded this model while we waited.
 		if ok, err := c.IsLoaded(ctx, model); err != nil || !ok {
-			// nil, nil must match what ChatThink sends (see note above).
-			_, l.err = c.Warm(ctx, model, nil, nil)
+			// keepAlive comes from config (model_keep_alive); nil would mean
+			// the server default (5m), which can evict a model mid-plan.
+			_, l.err = c.Warm(ctx, model, nil, keepAlive)
 		}
 		warmMu.Unlock()
 
@@ -55,7 +56,7 @@ func joinLoad(c *ollama.Client, model string) *load {
 
 // Emits MODEL_LOAD_START/END around a cold load. Cached models emit nothing.
 func ensureLoaded(ctx context.Context, c *ollama.Client, model, taskID, nodeID string,
-	send func(*Chunk) bool) error {
+	keepAlive any, send func(*Chunk) bool) error {
 	if model == "" {
 		return nil
 	}
@@ -64,7 +65,7 @@ func ensureLoaded(ctx context.Context, c *ollama.Client, model, taskID, nodeID s
 		return nil
 	}
 
-	l := joinLoad(c, model)
+	l := joinLoad(c, model, keepAlive)
 
 	send(&Chunk{
 		Type:          ChunkModelLoadStart,

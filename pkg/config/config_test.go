@@ -19,7 +19,7 @@ func setup(t *testing.T) string {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("MAE_HOME", mae)
-	for _, k := range []string{"MAE_PORT", "API_PORT", "MAE_AUTH_TOKEN", "NO_COLOR", "MAE_NO_COLOR", "MAE_PLANNER_THINK", "MAE_THINK_BUDGET_TOKENS"} {
+	for _, k := range []string{"MAE_PORT", "API_PORT", "MAE_AUTH_TOKEN", "NO_COLOR", "MAE_NO_COLOR", "MAE_PLANNER_THINK", "MAE_THINK_BUDGET_TOKENS", "MAE_MODEL_KEEP_ALIVE"} {
 		t.Setenv(k, "")
 	}
 	return mae
@@ -133,6 +133,35 @@ func TestPlannerThinkAndThinkBudget(t *testing.T) {
 	t.Setenv("MAE_THINK_BUDGET_TOKENS", "lots")
 	if _, err := InitConfig(); err == nil {
 		t.Error("non-numeric MAE_THINK_BUDGET_TOKENS should be rejected")
+	}
+}
+
+func TestModelKeepAlive(t *testing.T) {
+	mae := setup(t)
+	writeCfg(t, mae, `{}`)
+	cfg, err := InitConfig()
+	if err != nil || cfg.ModelKeepAlive != defaultModelKeepAlive {
+		t.Fatalf("default: err=%v keep_alive=%q, want %q", err, cfg.ModelKeepAlive, defaultModelKeepAlive)
+	}
+
+	writeCfg(t, mae, `{"model_keep_alive": "1h"}`)
+	cfg, err = InitConfig()
+	if err != nil || cfg.ModelKeepAlive != "1h" {
+		t.Fatalf("file value: err=%v keep_alive=%q", err, cfg.ModelKeepAlive)
+	}
+
+	t.Setenv("MAE_MODEL_KEEP_ALIVE", "-1")
+	cfg, err = InitConfig()
+	if err != nil || cfg.ModelKeepAlive != "-1" {
+		t.Fatalf("env should beat file: err=%v keep_alive=%q", err, cfg.ModelKeepAlive)
+	}
+
+	for _, bad := range []string{"soon", "30", "5m extra"} {
+		writeCfg(t, mae, `{"model_keep_alive": "`+bad+`"}`)
+		t.Setenv("MAE_MODEL_KEEP_ALIVE", "")
+		if _, err := InitConfig(); err == nil {
+			t.Errorf("model_keep_alive %q should be rejected", bad)
+		}
 	}
 }
 

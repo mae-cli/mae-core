@@ -58,7 +58,7 @@ func Pick(nodes []*node.Node, req task.StepRequirements, load map[string]int) Re
 			e.ID, model.Name, s.warm, s.fits, s.gpu,
 			ModelFootprintMB(model), getVRAMFree(info), info.VramTotalMb)
 
-		if best == nil || s.betterThan(bestScore) || (s == bestScore && e.ID < best.ID) {
+		if best == nil || s.betterThan(bestScore, req.PreferCapable) || (s == bestScore && e.ID < best.ID) {
 			best, bestModelName, bestScore = e, model.Name, s
 		}
 	}

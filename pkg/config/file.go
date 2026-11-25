@@ -29,6 +29,8 @@ type fileConfig struct {
 	PlannerThink string `json:"planner_think,omitempty"`
 	// ThinkBudgetTokens caps streamed thinking per LLM call; 0 = unlimited.
 	ThinkBudgetTokens int `json:"think_budget_tokens,omitempty"`
+	// ModelKeepAlive is the Ollama keep_alive for warmed models, e.g. "30m" or "-1" (forever).
+	ModelKeepAlive string `json:"model_keep_alive,omitempty"`
 }
 
 type serverConfig struct {
