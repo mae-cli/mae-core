@@ -456,6 +456,13 @@ func (e *Engine) consume(parentID string, ph phaseSpec, stream dispatch.RecvStre
 				fwd(res)
 			}
 
+		case task.ChunkStepStart, task.ChunkStepEnd:
+			// sandbox setup events (image pull, container start) — forward
+			// so the CLI can show them instead of looking stuck
+			if fwd != nil {
+				fwd(res)
+			}
+
 		case task.ChunkAnswer:
 			end(gen, nil)
 			gen = ""
