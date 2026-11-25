@@ -92,6 +92,9 @@ func TestRequirementsFor(t *testing.T) {
 	if coding.TargetRole != agent.RoleCoder {
 		t.Fatalf("coding req role = %q", coding.TargetRole)
 	}
+	if !coding.PreferCapable || coding.PreferLight {
+		t.Fatalf("coding should prefer the capable model, not light: %+v", coding)
+	}
 	found := false
 	for _, tool := range coding.AllowedTools {
 		if tool == "run_code" {
@@ -105,5 +108,8 @@ func TestRequirementsFor(t *testing.T) {
 	reasoning := RequirementsFor(ClassificationResult{Category: agent.CategoryReasoning})
 	if !reasoning.NeedsThinking {
 		t.Fatal("reasoning req should require thinking")
+	}
+	if !reasoning.PreferCapable || reasoning.PreferLight {
+		t.Fatalf("reasoning should prefer the capable model, not light: %+v", reasoning)
 	}
 }

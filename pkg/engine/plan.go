@@ -18,11 +18,13 @@ import (
 )
 
 var plannerRequirements = task.StepRequirements{
-	TargetRole:    agent.RolePlanner,
-	NeedsTools:    false,
-	NeedsGPU:      false,
-	PreferLight:   true,
-	PreferCapable: false,
+	TargetRole: agent.RolePlanner,
+	NeedsTools: false,
+	NeedsGPU:   false,
+	// The plan drives every later step, so use the strongest model that
+	// fits — not the lightest. Thinking still follows planner_think/auto.
+	PreferCapable: true,
+	PreferLight:   false,
 	// Category and NeedsThinking are left unset: thinking is used if the chosen
 	// model supports it, but a machine without a thinking model must still plan.
 }

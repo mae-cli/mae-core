@@ -220,34 +220,51 @@ func modelMatches(m *node.ModelInfo, req task.StepRequirements) bool {
 	return true
 }
 
-// Reports whether a model can run on the node's hardware: GPU VRAM when a
-// GPU is present, otherwise system RAM headroom when known. Unknown
-// hardware (no VRAM, no RAM totals) is allowed to attempt.
+// ramFreeMb reports free system RAM in MB, clamped at 0 when over-used.
+// 0 also means "unknown" when RamTotalMb is 0.
+func ramFreeMb(info *node.Snapshot) uint64 {
+	if info.RamTotalMb == 0 || info.RamUsedMb > info.RamTotalMb {
+		return 0
+	}
+	return info.RamTotalMb - info.RamUsedMb
+}
+
+// Reports whether a model can run on the node's hardware, accounting for
+// both VRAM and system RAM: the GPU takes what fits in FREE VRAM, the
+// remainder is offloaded to free system RAM, and on CPU-only nodes the
+// whole footprint must fit in RAM. When leaveRoom is set, only 60% of the
+// free memory is usable (room for a second model / KV cache growth).
+// Unknown hardware (no VRAM and no RAM totals) is allowed to attempt;
+// known VRAM but unknown RAM checks VRAM only.
 func fitsHardware(info *node.Snapshot, m *node.ModelInfo, leaveRoom bool) bool {
 	size := ModelFootprintMB(m)
 	// Check if size was passed in bytes by mistake (> 1TB in MB units)
 	if size > 1_000_000 {
 		size = size / (1024 * 1024)
 	}
-	if info.VramTotalMb > 0 {
-		limit := info.VramTotalMb
-		if leaveRoom {
-			limit = limit * 60 / 100 // ~9.8GB on a 16GB card, leaves room for a second model
-		}
-		return uint64(size) <= limit
+	if info.VramTotalMb == 0 && info.RamTotalMb == 0 {
+		return true // hardware unknown: allow the attempt
 	}
-	if info.RamTotalMb > 0 {
-		used := info.RamUsedMb
-		if used > info.RamTotalMb {
-			used = info.RamTotalMb
-		}
-		limit := info.RamTotalMb - used
-		if leaveRoom {
-			limit = limit * 60 / 100
-		}
-		return uint64(size) <= limit
+
+	freeVRAM := getVRAMFree(info) // 0 on CPU-only nodes
+	if leaveRoom {
+		freeVRAM = freeVRAM * 60 / 100
 	}
-	return true // hardware unknown: allow the attempt
+	ramKnown := info.RamTotalMb > 0
+	freeRAM := ramFreeMb(info)
+	if leaveRoom && ramKnown {
+		freeRAM = freeRAM * 60 / 100
+	}
+
+	vramPart := uint64(size)
+	if vramPart > freeVRAM {
+		vramPart = freeVRAM
+	}
+	ramNeeded := uint64(size) - vramPart
+	if !ramKnown {
+		return ramNeeded == 0 // VRAM-only accounting when RAM totals are unknown
+	}
+	return ramNeeded <= freeRAM
 }
 
 // ─── helpers ────────────────────────────────────────────────────────────
