@@ -25,8 +25,10 @@ before/at beta where marked.
 - **Timeouts policy**: which clocks pause during human approval is not yet a
   written contract. Today the tool-execution timeout starts only after
   approval is granted; classify/plan have their own fixed timeouts.
-- **Chunk protocol contract**: which `task.ChunkType`s are deltas, which are
-  complete, and which terminates a stream is not yet written down (needed
-  before mae-cluster wires the gRPC transport).
+- **Chunk protocol contract**: written down in the doc comment on
+  `pkg/task/chunk.go` (`ChunkType`) — deltas (`ChunkToken`/`ChunkThinking`),
+  `ChunkRetract`, complete-replace (`ChunkAnswer`, never concatenated),
+  single events, and terminal chunks (`Done`/`Error`). mae-cluster's gRPC
+  transport must preserve these semantics.
 - **Cancellation UX**: Ctrl-C at an approval prompt currently surfaces a bare
   "context canceled" with no explanation.
