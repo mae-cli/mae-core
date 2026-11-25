@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Eval harness for mae-core (v0.1 checklist item).
 #
-# Runs each prompt in eval/prompts.json through the mae CLI against the
+# Runs each prompt in eval/prompts.json through the mae CLI (with --yes, since
+# headless runs have no human to approve destructive calls) against the
 # LOCAL ollama + podman stack, recording classification, placement, tool
 # usage, steps, latency and pass/fail into eval/results/<timestamp>.jsonl.
 #
@@ -42,7 +43,7 @@ for p in prompts:
     t0 = time.time()
     try:
         r = subprocess.run(
-            [mae, "run", "--no-color", "-v", p["prompt"]],
+            [mae, "run", "--no-color", "-v", "--yes", p["prompt"]],
             capture_output=True, text=True, timeout=600,
         )
         output = r.stdout + r.stderr

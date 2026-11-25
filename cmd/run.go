@@ -29,6 +29,7 @@ var (
 	flagChatID      string
 	flagContinue    bool
 	flagInteractive bool
+	flagYes         bool
 )
 
 var runCmd = &cobra.Command{
@@ -49,6 +50,7 @@ func init() {
 	runCmd.Flags().StringVar(&flagChatID, "chat", "", "continue a conversation by ID (a unique prefix is enough)")
 	runCmd.Flags().BoolVarP(&flagContinue, "continue", "c", false, "continue the most recent conversation")
 	runCmd.Flags().BoolVarP(&flagInteractive, "interactive", "i", false, "stay open for follow-up messages (/exit or Ctrl-D to quit)")
+	runCmd.Flags().BoolVarP(&flagYes, "yes", "y", false, "auto-approve destructive tool calls (for non-interactive/scripted runs; each call is logged)")
 
 	rootCmd.AddCommand(runCmd)
 }
@@ -102,9 +104,20 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 	stdinReader := bufio.NewReader(os.Stdin)
 	var approver agent.Approver = agent.DenyApprover{}
 
-	if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
-		stdinIsTTY = true
-		approver = agent.NewTerminalApprover(stdinReader, logger.ConsoleOut())
+	switch {
+	case flagYes:
+		// Scripted runs have no human at the prompt: approve each
+		// destructive call once (never "always") and log it for audit.
+		approver = agent.AutoApprove{}
+		logger.PrintWarn("--yes: auto-approving destructive tool calls this run")
+		if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
+			stdinIsTTY = true
+		}
+	default:
+		if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
+			stdinIsTTY = true
+			approver = agent.NewTerminalApprover(stdinReader, logger.ConsoleOut())
+		}
 	}
 
 	convID := flagChatID

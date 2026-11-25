@@ -186,3 +186,18 @@ func TestRequireApprovalRejectedAndNoApprover(t *testing.T) {
 		t.Fatalf("DenyApprover err = %v, want errUserRejected", err)
 	}
 }
+
+func TestAutoApproveApprovesDestructiveEveryTime(t *testing.T) {
+	// scripted runs: every destructive call is approved once, never remembered
+	// as "always" (so the approver is consulted each time and the audit log fires)
+	a := New(nil, "m", RoleChat, nil, AutoApprove{})
+	args := json.RawMessage(`{"path":"a.txt"}`)
+	for i := 0; i < 3; i++ {
+		if err := a.requireApproval(context.Background(), "write_file", args, true); err != nil {
+			t.Fatalf("call %d: %v", i+1, err)
+		}
+	}
+	if len(a.alwaysApproved) != 0 {
+		t.Fatalf("auto-approve must never be remembered as always: %v", a.alwaysApproved)
+	}
+}

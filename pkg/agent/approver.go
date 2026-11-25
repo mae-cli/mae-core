@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"log"
 )
 
 type Decision int
@@ -27,6 +28,17 @@ type DenyApprover struct{}
 
 func (DenyApprover) Approve(ctx context.Context, req ApprovalRequest) (Decision, error) {
 	return Rejected, nil
+}
+
+// AutoApprove approves every request exactly once (never "always").
+// For scripted / non-interactive runs where no human can answer
+// (eval harness, CI) — pair with the CLI's --yes flag, which logs each
+// auto-approved call.
+type AutoApprove struct{}
+
+func (AutoApprove) Approve(ctx context.Context, req ApprovalRequest) (Decision, error) {
+	log.Printf("auto-approve (--yes): %s %s", req.ToolName, req.Args) // audit trail in mae.log
+	return Approved, nil
 }
 
 // Is implemented by approvers that support external resolution (e.g., WSApprover)
