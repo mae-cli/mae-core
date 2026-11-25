@@ -109,14 +109,14 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 		// Scripted runs have no human at the prompt: approve each
 		// destructive call once (never "always") and log it for audit.
 		approver = agent.AutoApprove{}
-		logger.PrintWarn("--yes: auto-approving destructive tool calls this run")
+		logger.PrintStderrWarn("--yes: auto-approving destructive tool calls this run")
 		if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
 			stdinIsTTY = true
 		}
 	default:
 		if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
 			stdinIsTTY = true
-			approver = agent.NewTerminalApprover(stdinReader, logger.ConsoleOut())
+			approver = agent.NewTerminalApprover(stdinReader, logger.ConsoleErr())
 		}
 	}
 
@@ -153,11 +153,11 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 		if isNewChat {
 			verb = "Starting"
 		}
-		logger.PrintInfo("%s chat %s (type /exit or press Ctrl-D to quit)", verb, convID)
+		logger.PrintStderrInfo("%s chat %s (type /exit or press Ctrl-D to quit)", verb, convID)
 	case isNewChat:
-		logger.PrintInfo("Running task...")
+		logger.PrintStderrInfo("Running task...")
 	default:
-		logger.PrintInfo("Continuing chat %s...", convID)
+		logger.PrintStderrInfo("Continuing chat %s...", convID)
 	}
 	fmt.Fprintln(os.Stderr)
 
@@ -183,7 +183,7 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 	chatSvc.Drain(ctx)
 
 	if isNewChat {
-		logger.PrintInfo("Conversation: %s (continue with -c or --chat %s)", convID, convID)
+		logger.PrintStderrInfo("Conversation: %s (continue with -c or --chat %s)", convID, convID)
 		fmt.Fprintln(os.Stderr)
 	}
 
