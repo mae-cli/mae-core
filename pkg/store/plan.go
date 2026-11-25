@@ -96,7 +96,7 @@ func (s *Store) MarkStepSkipped(ctx context.Context, planID, stepID string) erro
 func (s *Store) SetPlanStatus(ctx context.Context, planID, status, errMsg string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE plans SET status = ?, error = ?,
-		   finished_at = CASE WHEN ? IN ('done','failed') THEN CURRENT_TIMESTAMP ELSE finished_at END
+		   finished_at = CASE WHEN ? IN ('done','failed','partial') THEN CURRENT_TIMESTAMP ELSE finished_at END
 		 WHERE id = ?`, status, errMsg, status, planID)
 	return err
 }

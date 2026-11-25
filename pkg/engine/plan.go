@@ -270,9 +270,25 @@ func (e *Engine) runPlan(ctx context.Context, convID, parentID, goal string, spe
 	}
 
 	bg := context.Background()
+	result, status, err := finalPlanResult(byID, order, lastID)
+	_ = e.store.SetPlanStatus(bg, planID, status, errString(err))
+	return result, lastNode, err
+}
+
+func errString(err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// finalPlanResult decides what the user gets when a plan ends — outcome over
+// process: the final step's result on success; if the final step failed or
+// was skipped, the last completed step's result with a caveat (plan status
+// "partial"); an error only when no step produced anything.
+func finalPlanResult(byID map[string]models.PlanStep, order []string, lastID string) (result, status string, err error) {
 	if last := byID[lastID]; last.Status == models.StepDone {
-		_ = e.store.SetPlanStatus(bg, planID, "done", "")
-		return last.Result, lastNode, nil
+		return last.Result, "done", nil
 	}
 
 	reason := "the final step failed or was skipped"
@@ -282,8 +298,13 @@ func (e *Engine) runPlan(ctx context.Context, convID, parentID, goal string, spe
 			break
 		}
 	}
-	_ = e.store.SetPlanStatus(bg, planID, "failed", reason)
-	return "", lastNode, fmt.Errorf("plan did not complete: %s", reason)
+
+	for i := len(order) - 1; i >= 0; i-- {
+		if st := byID[order[i]]; st.Status == models.StepDone && strings.TrimSpace(st.Result) != "" {
+			return fmt.Sprintf("(plan incomplete: %s — showing the last completed step's result)\n\n%s", reason, st.Result), "partial", nil
+		}
+	}
+	return "", "failed", fmt.Errorf("plan did not complete: %s", reason)
 }
 
 // Sends a task to a node and returns the final answer text.

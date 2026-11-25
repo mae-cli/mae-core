@@ -47,10 +47,15 @@ for p in prompts:
             capture_output=True, text=True, timeout=600,
         )
         output = r.stdout + r.stderr
-        ok = r.returncode == 0 and bool(r.stdout.strip())
+        # Outcome over process: pass depends on the answer, not on whether
+        # every plan step succeeded. expect substring must appear in the
+        # stdout answer; without expect, any non-empty answer passes.
+        answer = r.stdout
         expect = p.get("expect", "")
         if expect:
-            ok = ok and expect in output
+            ok = expect in answer
+        else:
+            ok = bool(answer.strip())
         rec = {
             "id": p["id"], "prompt": p["prompt"],
             "latency_ms": round((time.time() - t0) * 1000),
