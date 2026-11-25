@@ -238,20 +238,32 @@ func (a *Agent) runToolCalls(ctx context.Context, sess *tools.Session, calls []t
 	for _, call := range calls {
 		name := call.Function.Name
 
-		result, err := a.executeTool(ctx, sess, call, onStep)
-		if errors.Is(err, errStreamClosed) || errors.Is(err, errUserRejected) {
-			return out, progressed, err
-		}
-		if err != nil {
-			result = FormatToolError(err.Error())
-		}
-		result = truncate(result)
-
-		// The 2nd identical call (same tool + same args) kills the step.
-		// Counted for every executed call, whether or not it needed approval.
-		if oerr := progress.observe(name, call.Function.Arguments); oerr != nil {
+		// Repeat detection runs before execution: the 2nd identical call
+		// (same tool + same args) is not executed again but answered with a
+		// nudge so the model can recover; the 3rd identical call fails the
+		// step. Every call is counted, whether or not it needed approval.
+		n, oerr := progress.observe(name, call.Function.Arguments)
+		if oerr != nil {
 			return out, progressed, oerr
 		}
+
+		var result string
+		if n == 2 {
+			if !onStep(Step{Type: StepToolCall, Skill: name, Content: string(call.Function.Arguments)}) {
+				return out, progressed, errStreamClosed
+			}
+			result = FormatToolError(fmt.Sprintf("you already called %s with exactly these arguments (call #2); do not repeat it — change your approach or report the failure plainly", name))
+		} else {
+			var err error
+			result, err = a.executeTool(ctx, sess, call, onStep)
+			if errors.Is(err, errStreamClosed) || errors.Is(err, errUserRejected) {
+				return out, progressed, err
+			}
+			if err != nil {
+				result = FormatToolError(err.Error())
+			}
+		}
+		result = truncate(result)
 		progressed = true
 
 		if !onStep(Step{Type: StepToolResult, Skill: name, Content: result}) {

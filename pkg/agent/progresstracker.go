@@ -3,7 +3,8 @@ package agent
 import "fmt"
 
 // Detects loops where the model repeats the same call verbatim.
-// The 2nd identical call (same tool + same args) fails the step.
+// The 2nd identical call (same tool + same args) is answered with a nudge
+// instead of executing again; the 3rd identical call fails the step.
 type progressTracker struct {
 	seen  map[string]int // tool+args fingerprint -> times observed
 	stuck int
@@ -14,17 +15,19 @@ func newProgressTracker(limit int) *progressTracker {
 	return &progressTracker{seen: make(map[string]int), limit: limit}
 }
 
-// Records one executed tool call. A repeated identical call (same tool,
-// same args) is a loop: the 2nd occurrence returns an error that fails the
-// step. This counts every executed call, including ones that needed no
-// approval (read-only tools never ask).
-func (p *progressTracker) observe(name string, args []byte) error {
+// Records one tool call and returns how many times this exact call (same
+// tool + same args) has been seen. The 3rd identical call returns an error
+// that fails the step; the 2nd is the caller's cue to nudge instead of
+// executing. Every call is counted, including ones that needed no approval
+// (read-only tools never ask).
+func (p *progressTracker) observe(name string, args []byte) (int, error) {
 	key := name + "\x00" + string(args)
 	p.seen[key]++
-	if p.seen[key] >= 2 {
-		return fmt.Errorf("repeated identical call to %q with the same arguments (call #%d): change your approach or report the failure plainly", name, p.seen[key])
+	n := p.seen[key]
+	if n >= 3 {
+		return n, fmt.Errorf("repeated identical call to %q with the same arguments (call #%d): change your approach or report the failure plainly", name, n)
 	}
-	return nil
+	return n, nil
 }
 
 // Updates the stuck counter and errors once the limit is hit

@@ -5,43 +5,52 @@ import (
 	"testing"
 )
 
-func TestObserveKillsSecondIdenticalCall(t *testing.T) {
+func TestObserveNudgesSecondKillsThirdIdenticalCall(t *testing.T) {
 	p := newProgressTracker(3)
 
-	if err := p.observe("run_code", []byte(`{"code":"1+1"}`)); err != nil {
-		t.Fatalf("first call: %v", err)
+	n, err := p.observe("run_code", []byte(`{"code":"1+1"}`))
+	if err != nil || n != 1 {
+		t.Fatalf("first call: n=%d err=%v, want 1/nil", n, err)
 	}
-	// 2nd identical call (same tool + same args) fails, whatever the result was
-	err := p.observe("run_code", []byte(`{"code":"1+1"}`))
-	if err == nil || !strings.Contains(err.Error(), "repeated identical call") {
-		t.Fatalf("2nd identical call err = %v, want repeat-kill error", err)
+	// 2nd identical call (same tool + same args) is a nudge, not a kill
+	n, err = p.observe("run_code", []byte(`{"code":"1+1"}`))
+	if err != nil || n != 2 {
+		t.Fatalf("2nd identical call: n=%d err=%v, want 2/nil (nudge)", n, err)
+	}
+	// 3rd identical call fails the step
+	n, err = p.observe("run_code", []byte(`{"code":"1+1"}`))
+	if err == nil || !strings.Contains(err.Error(), "repeated identical call") || n != 3 {
+		t.Fatalf("3rd identical call: n=%d err=%v, want 3/repeat-kill error", n, err)
 	}
 	if !strings.Contains(err.Error(), "run_code") {
 		t.Fatalf("error should name the tool: %v", err)
 	}
 
 	// different args = a fresh call
-	if err := p.observe("run_code", []byte(`{"code":"2+2"}`)); err != nil {
-		t.Fatalf("different args: %v", err)
+	if n, err := p.observe("run_code", []byte(`{"code":"2+2"}`)); err != nil || n != 1 {
+		t.Fatalf("different args: n=%d err=%v, want 1/nil", n, err)
 	}
 	// different tool, same args = a fresh call
-	if err := p.observe("read_file", []byte(`{"code":"1+1"}`)); err != nil {
-		t.Fatalf("different tool: %v", err)
+	if n, err := p.observe("read_file", []byte(`{"code":"1+1"}`)); err != nil || n != 1 {
+		t.Fatalf("different tool: n=%d err=%v, want 1/nil", n, err)
 	}
 }
 
 func TestObserveCountsAcrossTurns(t *testing.T) {
 	p := newProgressTracker(3)
 	args := []byte(`{"path":"a.txt"}`)
-	if err := p.observe("read_file", args); err != nil {
+	if _, err := p.observe("read_file", args); err != nil {
 		t.Fatal(err)
 	}
 	// a full turn boundary does not reset the repeat count
 	if err := p.endTurn(true); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.observe("read_file", args); err == nil {
-		t.Fatal("repeat in a later turn must still kill")
+	if n, err := p.observe("read_file", args); err != nil || n != 2 {
+		t.Fatalf("repeat in a later turn: n=%d err=%v, want 2/nil (nudge)", n, err)
+	}
+	if _, err := p.observe("read_file", args); err == nil {
+		t.Fatal("third repeat in a later turn must still kill")
 	}
 }
 
