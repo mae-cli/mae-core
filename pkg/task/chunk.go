@@ -16,6 +16,7 @@ const (
 	ChunkRetract
 	ChunkThinking
 	ChunkAnswerStart
+	ChunkStatus // human-readable progress line: classified / placed / tools / plan
 )
 
 type Chunk struct {

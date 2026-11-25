@@ -59,6 +59,16 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 				}
 			}
 			switch c.Type {
+			case task.ChunkStatus:
+				ensureOutputNewline()
+				logger.PrintInfo("%s", c.Content)
+
+			case task.ChunkThinking:
+				// streamed reasoning only under --verbose
+				if opts.verbose && c.Content != "" {
+					logger.PrintInfo("thinking: %s", oneLine(c.Content, 120))
+				}
+
 			case task.ChunkToken:
 				sawTokens = true
 				_, err := fmt.Print(c.Content)
