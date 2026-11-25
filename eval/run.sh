@@ -22,7 +22,14 @@ mkdir -p "$OUT_DIR"
 OUT="$OUT_DIR/$(date -u +%Y%m%dT%H%M%SZ).jsonl"
 
 command -v python3 >/dev/null || { echo "python3 required"; exit 1; }
-[ -x "$MAE_BIN" ] || { echo "mae binary not found/executable at $MAE_BIN (set MAE_BIN)"; exit 1; }
+if [ ! -x "$MAE_BIN" ]; then
+  echo "mae binary not found/executable at $MAE_BIN" >&2
+  echo "build it first (needs the real gVisor asset for run_code/run_file):" >&2
+  echo "  eval/build.sh            # fetches runsc, packs the embed, go build -o bin/mae" >&2
+  echo "  MAE_BIN=bin/mae eval/run.sh" >&2
+  echo "also make sure ollama is running locally with a model pulled" >&2
+  exit 1
+fi
 
 python3 - "$MAE_BIN" "$PROMPTS" "$OUT" <<'PYEOF'
 import json, subprocess, sys, time
