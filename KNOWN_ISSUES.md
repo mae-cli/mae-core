@@ -10,7 +10,11 @@ before/at beta where marked.
   queue or preempt to make a model fit.
 - **Smarter routing / planning / coding quality**: ongoing tuning, not a
   milestone. Use `eval/run.sh` and diff `eval/results/*.jsonl` across
-  models/configs to measure.
+  models/configs to measure. Current policy: per-step routing picks the best
+  (node, model) via `placement.Pick` — memory fit (free VRAM **and** free RAM,
+  with offload math in `fitsHardware`) > GPU > warm > size > load. Role
+  presets: classifier/title/chat steps prefer light models; the planner and
+  coding/reasoning tasks prefer the most capable model that fits.
 
 ## Model behavior
 - **Planner `think` policy**: implemented. `planner_think` in config.json

@@ -74,11 +74,18 @@ func RequirementsFor(c ClassificationResult) StepRequirements {
 
 	switch c.Category {
 	case agent.CategoryCoding:
+		// coding needs a code-capable model, and the strongest one that
+		// fits — not the lightest (a small model writes worse code)
 		req.TargetRole = agent.RoleCoder
 		req.AllowedTools = agent.CoderTools
+		req.PreferCapable = true
+		req.PreferLight = false
 
 	case agent.CategoryReasoning:
+		// reasoning wants a thinking model; among those, the larger one
 		req.NeedsThinking = true
+		req.PreferCapable = true
+		req.PreferLight = false
 	}
 
 	return req
