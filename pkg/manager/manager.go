@@ -60,7 +60,8 @@ func New(
 	}
 
 	ollamaClient := ollama.NewClient()
-	ollamaClient.SetNumCtx(nodeCfg.NumCtx) // 0 keeps the built-in default
+	ollamaClient.SetNumCtx(nodeCfg.NumCtx)            // 0 keeps the built-in default
+	ollamaClient.SetKeepAlive(nodeCfg.ModelKeepAlive) // "" keeps the server default
 
 	return &Manager{
 		port:         port,

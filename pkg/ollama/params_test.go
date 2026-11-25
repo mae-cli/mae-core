@@ -71,3 +71,22 @@ func TestEstimateKVMB(t *testing.T) {
 		t.Fatal("unknown params / zero ctx must return 0")
 	}
 }
+
+func TestSetKeepAlive(t *testing.T) {
+	c := NewClient()
+	if c.keepAlive != nil {
+		t.Fatal("default must be nil (server default)")
+	}
+	c.SetKeepAlive("30m")
+	if c.keepAlive != "30m" {
+		t.Fatalf("keepAlive = %v, want \"30m\"", c.keepAlive)
+	}
+	c.SetKeepAlive("-1")
+	if c.keepAlive != -1 {
+		t.Fatalf("keepAlive = %v, want -1 (forever)", c.keepAlive)
+	}
+	c.SetKeepAlive("")
+	if c.keepAlive != nil {
+		t.Fatalf("empty must reset to nil, got %v", c.keepAlive)
+	}
+}

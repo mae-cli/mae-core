@@ -57,13 +57,13 @@ func (c *Client) Generate(ctx context.Context, modelName string, prompt string, 
 	}
 
 	req := generateRequest{
-		Model:   modelName,
-		Prompt:  prompt,
-		System:  system,
-		Stream:  false,
-		Think:   false,
-		Options: opts,
-		// KeepAlive: "5m",
+		Model:     modelName,
+		Prompt:    prompt,
+		System:    system,
+		Stream:    false,
+		Think:     false,
+		Options:   opts,
+		KeepAlive: c.keepAlive,
 	}
 
 	resp, err := post[generateRequest, generateResponse](c, ctx, "/api/generate", req)

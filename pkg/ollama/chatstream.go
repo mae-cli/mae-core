@@ -41,14 +41,14 @@ func (c *Client) ChatStream(
 	}
 
 	payload, err := json.Marshal(chatRequest{
-		Model:    modelName,
-		Messages: messages,
-		Tools:    toolSpecs,
-		Stream:   true,
-		Think:    think,
-		Format:   format,
-		Options:  opts,
-		// KeepAlive: "5m",
+		Model:     modelName,
+		Messages:  messages,
+		Tools:     toolSpecs,
+		Stream:    true,
+		Think:     think,
+		Format:    format,
+		Options:   opts,
+		KeepAlive: c.keepAlive,
 	})
 	if err != nil {
 		return ChatMessage{}, fmt.Errorf("ollama: marshal chat stream: %w", err)
