@@ -6,7 +6,6 @@ import (
 	"log"
 	"runtime"
 	"sync"
-	"time"
 
 	"github.com/mae-cli/mae-core/pkg/config"
 	"github.com/mae-cli/mae-core/pkg/dispatch"
@@ -31,7 +30,7 @@ type Manager struct {
 	tools          *node.ToolSet
 	port           uint16
 	lastModelsHash string
-	cachedModels   []*node.ModelInfo // static model list; only touched by Start, then heartbeatLoop
+	cachedModels   []*node.ModelInfo // static model list; refreshed on demand in refreshSnapshot
 	remoteOpen     dispatch.RemoteOpener
 
 	mcpMu       sync.Mutex
@@ -120,8 +119,12 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 
-	// Always on: keeps the manager's own entry fresh
-	go m.heartbeatLoop(ctx)
+	// No periodic telemetry polling: system diagnostics are queried on
+	// demand at placement (model-selection) time, via the local node's
+	// refresher. The initial manifest above still registers the node.
+	if ln, ok := m.nodes.(interface{ SetRefresher(func() *node.Snapshot) }); ok {
+		ln.SetRefresher(func() *node.Snapshot { return m.refreshSnapshot(ctx) })
+	}
 	if m.opts.Serve == nil {
 		log.Printf("manager running in-process (no gRPC listener)")
 		<-ctx.Done()
@@ -139,28 +142,22 @@ func (m *Manager) Title(ctx context.Context, prompt string) (string, error) {
 	return m.srv.Title(ctx, prompt)
 }
 
-func (m *Manager) heartbeatLoop(ctx context.Context) {
-	t := time.NewTicker(5 * time.Second)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			snap := m.dynamicTelemetry(ctx)
-			if snap.ModelsHash != m.lastModelsHash {
-				node.CollectStaticManifest(ctx, snap, m.ollamaClient)
-				if snap.AvailableModels != nil {
-					m.cachedModels = snap.AvailableModels
-					m.lastModelsHash = snap.ModelsHash
-				}
-			}
-			snap.AvailableModels = m.cachedModels
-			ts := m.tools.Snapshot()
-			snap.Tools, snap.ToolNames, snap.ToolsHash = ts.Infos, ts.Names, ts.Hash
-			m.nodes.SetSelf(snap)
+// refreshSnapshot probes telemetry on demand (called at placement time via
+// localNode's refresher) and updates the model cache when the installed
+// model list changed.
+func (m *Manager) refreshSnapshot(ctx context.Context) *node.Snapshot {
+	snap := m.dynamicTelemetry(ctx)
+	if snap.ModelsHash != m.lastModelsHash {
+		node.CollectStaticManifest(ctx, snap, m.ollamaClient)
+		if snap.AvailableModels != nil {
+			m.cachedModels = snap.AvailableModels
+			m.lastModelsHash = snap.ModelsHash
 		}
 	}
+	snap.AvailableModels = m.cachedModels
+	ts := m.tools.Snapshot()
+	snap.Tools, snap.ToolNames, snap.ToolsHash = ts.Infos, ts.Names, ts.Hash
+	return snap
 }
 
 // Compiles identity baselines for the manager without scanning local models
