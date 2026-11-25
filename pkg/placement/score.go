@@ -54,7 +54,7 @@ func scoreWorker(
 
 	s := placementScore{
 		warm: warm,
-		fits: warm || free >= size || (!hasGPU && !req.NeedsGPU) || uint64(size) <= info.VramTotalMb,
+		fits: warm || fitsHardware(info, model, false),
 		gpu:  req.PreferGPU && hasGPU,
 	}
 	if req.PreferCapable {
