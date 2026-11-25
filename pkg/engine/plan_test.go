@@ -6,8 +6,42 @@ import (
 	"unicode/utf8"
 
 	"github.com/mae-cli/mae-core/pkg/agent"
+	"github.com/mae-cli/mae-core/pkg/config"
 	"github.com/mae-cli/mae-core/pkg/models"
+	"github.com/mae-cli/mae-core/pkg/node"
 )
+
+func TestResolvePlannerThink(t *testing.T) {
+	n := &node.Node{ID: "n1", Snapshot: &node.Snapshot{
+		AvailableModels: []*node.ModelInfo{
+			{Name: "thinker", SupportsThinking: true},
+			{Name: "plain"},
+		},
+	}}
+	cases := []struct {
+		policy string
+		model  string
+		want   bool
+	}{
+		{config.PlannerThinkAuto, "thinker", true},
+		{config.PlannerThinkAuto, "plain", false},
+		{"", "thinker", true},                  // empty = auto
+		{config.PlannerThinkOn, "plain", true}, // forced on even if unsupported
+		{config.PlannerThinkOff, "thinker", false},
+		{"ON", "plain", true}, // case-insensitive
+	}
+	for _, c := range cases {
+		if got := resolvePlannerThink(c.policy, n, c.model); got != c.want {
+			t.Errorf("resolvePlannerThink(%q, %q) = %v, want %v", c.policy, c.model, got, c.want)
+		}
+	}
+	if !resolvePlannerThink(config.PlannerThinkOn, nil, "thinker") {
+		t.Error("policy on forces think even without a node snapshot")
+	}
+	if resolvePlannerThink(config.PlannerThinkAuto, nil, "thinker") {
+		t.Error("nil node under auto must not think")
+	}
+}
 
 func TestClipText(t *testing.T) {
 	if got := clipText("short", 10); got != "short" {

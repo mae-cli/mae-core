@@ -63,9 +63,10 @@ type Agent struct {
 	alwaysApproved map[string]bool
 
 	// Runtime settings
-	stream bool
-	think  bool
-	format json.RawMessage
+	stream      bool
+	think       bool
+	thinkBudget int // max streamed thinking tokens per LLM turn; 0 = unlimited
+	format      json.RawMessage
 }
 
 func New(ollamaClient *ollama.Client, modelName string, role string, toolRegistry *tools.Registry, approver Approver) *Agent {
@@ -81,6 +82,7 @@ func New(ollamaClient *ollama.Client, modelName string, role string, toolRegistr
 
 // Setters
 func (a *Agent) SetThink(v bool)             { a.think = v }
+func (a *Agent) SetThinkBudget(n int)        { a.thinkBudget = n }
 func (a *Agent) SetStream(v bool)            { a.stream = v }
 func (a *Agent) SetFormat(f json.RawMessage) { a.format = f }
 func (a *Agent) SetExtraSystem(s string) {
@@ -170,6 +172,7 @@ func (a *Agent) streamTurn(ctx context.Context, sess *tools.Session, msgs []olla
 	defer cancelLLM()
 
 	var streamed, aborted, firstContent = false, false, true
+	budgetHit, thinkingChars := false, 0
 	abort := func() {
 		aborted = true
 		cancelLLM()
@@ -177,6 +180,12 @@ func (a *Agent) streamTurn(ctx context.Context, sess *tools.Session, msgs []olla
 
 	h := ollama.StreamHandler{
 		OnThinking: func(d string) {
+			thinkingChars += len(d)
+			if thinkExceedsBudget(a.thinkBudget, thinkingChars) {
+				budgetHit = true
+				abort() // stop generation; caller may retry with think off
+				return
+			}
 			if !onStep(Step{Type: StepThinking, Content: d}) {
 				abort()
 			}
@@ -201,6 +210,8 @@ func (a *Agent) streamTurn(ctx context.Context, sess *tools.Session, msgs []olla
 	msg, err := a.ollamaClient.ChatStream(llmCtx, a.modelName, msgs, specs, nil, a.think, a.format, h)
 	if err != nil {
 		switch {
+		case budgetHit:
+			return msg, ErrThinkBudget
 		case aborted:
 			return msg, errStreamClosed
 		case ctx.Err() != nil:
@@ -325,6 +336,16 @@ func (a *Agent) requireApproval(ctx context.Context, toolName string, toolArgs j
 // ─────────────────────────────────────────────────────────────────────────────
 // Utilities
 // ─────────────────────────────────────────────────────────────────────────────
+
+// thinkExceedsBudget reports whether streamed thinking chars (~4 chars per
+// token, same estimate as engine.estimateTokens) have passed the token
+// budget. budget <= 0 means unlimited.
+func thinkExceedsBudget(budgetTokens, thinkingChars int) bool {
+	if budgetTokens <= 0 {
+		return false
+	}
+	return thinkingChars/4 > budgetTokens
+}
 
 // Caps tool output so a large MCP/file payload can't blow out the
 // context. It cuts on a rune boundary so multi-byte characters aren't split.

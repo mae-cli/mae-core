@@ -18,7 +18,7 @@ func setup(t *testing.T) string {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("MAE_HOME", mae)
-	for _, k := range []string{"MAE_PORT", "API_PORT", "MAE_AUTH_TOKEN", "NO_COLOR", "MAE_NO_COLOR"} {
+	for _, k := range []string{"MAE_PORT", "API_PORT", "MAE_AUTH_TOKEN", "NO_COLOR", "MAE_NO_COLOR", "MAE_PLANNER_THINK", "MAE_THINK_BUDGET_TOKENS"} {
 		t.Setenv(k, "")
 	}
 	return mae
@@ -72,6 +72,53 @@ func TestPortPrecedenceAndValidation(t *testing.T) {
 		if _, err := InitConfig(); err == nil {
 			t.Errorf("port %q should be rejected", bad)
 		}
+	}
+}
+
+func TestPlannerThinkAndThinkBudget(t *testing.T) {
+	mae := setup(t)
+	writeCfg(t, mae, `{}`)
+	cfg, err := InitConfig()
+	if err != nil || cfg.PlannerThink != PlannerThinkAuto || cfg.ThinkBudget != 0 {
+		t.Fatalf("defaults: err=%v planner_think=%q budget=%d, want auto/0", err, cfg.PlannerThink, cfg.ThinkBudget)
+	}
+
+	writeCfg(t, mae, `{"planner_think": "ON", "think_budget_tokens": 2048}`)
+	cfg, err = InitConfig()
+	if err != nil || cfg.PlannerThink != PlannerThinkOn || cfg.ThinkBudget != 2048 {
+		t.Fatalf("file values: err=%v planner_think=%q budget=%d, want on/2048", err, cfg.PlannerThink, cfg.ThinkBudget)
+	}
+
+	t.Setenv("MAE_PLANNER_THINK", "off")
+	t.Setenv("MAE_THINK_BUDGET_TOKENS", "512")
+	cfg, err = InitConfig()
+	if err != nil || cfg.PlannerThink != PlannerThinkOff || cfg.ThinkBudget != 512 {
+		t.Fatalf("env should beat file: err=%v planner_think=%q budget=%d, want off/512", err, cfg.PlannerThink, cfg.ThinkBudget)
+	}
+
+	for _, bad := range []string{"yes", "true", "1"} {
+		writeCfg(t, mae, `{"planner_think": "`+bad+`"}`)
+		t.Setenv("MAE_PLANNER_THINK", "")
+		if _, err := InitConfig(); err == nil {
+			t.Errorf("file planner_think %q should be rejected", bad)
+		}
+		t.Setenv("MAE_PLANNER_THINK", bad)
+		writeCfg(t, mae, `{}`)
+		if _, err := InitConfig(); err == nil {
+			t.Errorf("env MAE_PLANNER_THINK=%q should be rejected", bad)
+		}
+	}
+	t.Setenv("MAE_PLANNER_THINK", "")
+	t.Setenv("MAE_THINK_BUDGET_TOKENS", "")
+
+	writeCfg(t, mae, `{"think_budget_tokens": -5}`)
+	if _, err := InitConfig(); err == nil {
+		t.Error("negative think_budget_tokens should be rejected")
+	}
+	writeCfg(t, mae, `{}`)
+	t.Setenv("MAE_THINK_BUDGET_TOKENS", "lots")
+	if _, err := InitConfig(); err == nil {
+		t.Error("non-numeric MAE_THINK_BUDGET_TOKENS should be rejected")
 	}
 }
 

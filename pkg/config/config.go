@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
@@ -21,7 +22,17 @@ type Config struct {
 	NoColor      bool     // defaults to false
 	AllowedHosts []string // extra Host values, e.g. "mae-box.lan:8080"
 	AuthToken    string   // required if ListenAddr is not loopback
+
+	PlannerThink string // "auto" (default), "on" or "off"
+	ThinkBudget  int    // max streamed thinking tokens per LLM call; 0 = unlimited
 }
+
+// Allowed values for the planner_think setting.
+const (
+	PlannerThinkAuto = "auto"
+	PlannerThinkOn   = "on"
+	PlannerThinkOff  = "off"
+)
 
 // Initializes ~/.mae directories and resolves runtime configuration
 // from environment variables, ~/.mae/config.json, and built-in defaults.
@@ -59,16 +70,26 @@ func InitConfig() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	plannerThink, err := resolvePlannerThink(fileCfg.PlannerThink)
+	if err != nil {
+		return Config{}, err
+	}
+	thinkBudget, err := resolveThinkBudget(fileCfg.ThinkBudgetTokens)
+	if err != nil {
+		return Config{}, err
+	}
 
 	return Config{
-		MaeDir:      maeDir,
-		ConfigPath:  configPath,
-		DBPath:      dbPath,
-		SecretsPath: secretsPath,
-		Port:        port,
-		AllowedRoot: resolveAllowedRoot(maeDir, fileCfg.AllowedRoot),
-		MCPServers:  fileCfg.MCPServers,
-		NoColor:     resolveNoColor(fileCfg.NoColor),
+		MaeDir:       maeDir,
+		ConfigPath:   configPath,
+		DBPath:       dbPath,
+		SecretsPath:  secretsPath,
+		Port:         port,
+		AllowedRoot:  resolveAllowedRoot(maeDir, fileCfg.AllowedRoot),
+		MCPServers:   fileCfg.MCPServers,
+		NoColor:      resolveNoColor(fileCfg.NoColor),
+		PlannerThink: plannerThink,
+		ThinkBudget:  thinkBudget,
 	}, nil
 }
 
@@ -137,4 +158,37 @@ func resolveNoColor(fileNoColor bool) bool {
 	return fileNoColor ||
 		os.Getenv("NO_COLOR") != "" ||
 		os.Getenv("MAE_NO_COLOR") != ""
+}
+
+// Precedence: MAE_PLANNER_THINK env -> config.json planner_think -> "auto".
+// Any other value is a hard error (strict config, same as a bad port).
+func resolvePlannerThink(fileVal string) (string, error) {
+	v := os.Getenv("MAE_PLANNER_THINK")
+	if v == "" {
+		v = fileVal
+	}
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return PlannerThinkAuto, nil
+	}
+	switch v {
+	case PlannerThinkAuto, PlannerThinkOn, PlannerThinkOff:
+		return v, nil
+	}
+	return "", fmt.Errorf("invalid planner_think %q: must be %q, %q or %q", v, PlannerThinkAuto, PlannerThinkOn, PlannerThinkOff)
+}
+
+// Precedence: MAE_THINK_BUDGET_TOKENS env -> config.json think_budget_tokens -> 0 (unlimited).
+func resolveThinkBudget(fileVal int) (int, error) {
+	if v := os.Getenv("MAE_THINK_BUDGET_TOKENS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return 0, fmt.Errorf("invalid MAE_THINK_BUDGET_TOKENS %q: must be a non-negative integer", v)
+		}
+		return n, nil
+	}
+	if fileVal < 0 {
+		return 0, fmt.Errorf("invalid think_budget_tokens %d: must be a non-negative integer (0 = unlimited)", fileVal)
+	}
+	return fileVal, nil
 }

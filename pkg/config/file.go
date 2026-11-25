@@ -24,6 +24,11 @@ type fileConfig struct {
 	AllowedRoot string          `json:"allowed_root,omitempty"`
 	NoColor     bool            `json:"no_color,omitempty"`
 	MCPServers  []MCPServerSpec `json:"mcp_servers,omitempty"`
+
+	// PlannerThink is "auto" (default), "on" or "off".
+	PlannerThink string `json:"planner_think,omitempty"`
+	// ThinkBudgetTokens caps streamed thinking per LLM call; 0 = unlimited.
+	ThinkBudgetTokens int `json:"think_budget_tokens,omitempty"`
 }
 
 type serverConfig struct {

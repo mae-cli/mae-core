@@ -16,6 +16,9 @@ const ManagerNodeID = "__manager__"
 type NodeConfig struct {
 	AllowedRoot string                 `json:"allowed_root"`
 	MCPServers  []config.MCPServerSpec `json:"mcp_servers,omitempty"`
+
+	PlannerThink string `json:"planner_think,omitempty"`       // "auto" (default), "on" or "off"
+	ThinkBudget  int    `json:"think_budget_tokens,omitempty"` // max streamed thinking tokens per LLM call; 0 = unlimited
 }
 
 func defaultNodeConfig() NodeConfig {
@@ -28,8 +31,10 @@ func defaultNodeConfig() NodeConfig {
 // FromConfig builds the node view from the resolved process config.
 func FromConfig(c config.Config) NodeConfig {
 	return NodeConfig{
-		AllowedRoot: c.AllowedRoot,
-		MCPServers:  c.MCPServers,
+		AllowedRoot:  c.AllowedRoot,
+		MCPServers:   c.MCPServers,
+		PlannerThink: c.PlannerThink,
+		ThinkBudget:  c.ThinkBudget,
 	}
 }
 
@@ -73,6 +78,12 @@ func loadNodeConfigWithBase(baseCfg config.Config) (NodeConfig, error) {
 func finalizeNodeConfig(cfg NodeConfig, baseCfg config.Config) (NodeConfig, error) {
 	if cfg.AllowedRoot == "" {
 		cfg.AllowedRoot = baseCfg.AllowedRoot
+	}
+	if cfg.PlannerThink == "" {
+		cfg.PlannerThink = baseCfg.PlannerThink
+	}
+	if cfg.ThinkBudget == 0 {
+		cfg.ThinkBudget = baseCfg.ThinkBudget
 	}
 	if cfg.AllowedRoot == "" {
 		cfg.AllowedRoot = filepath.Join(baseCfg.MaeDir, "workspaces")
