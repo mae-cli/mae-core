@@ -24,10 +24,10 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::343647980472:role/github-actions-mae-core-dl
           aws-region: ${{ env.DL_REGION }}
-      # no --parallel: per-arch gVisor pre-hook rewrites a shared file
+      # --parallelism 1: serialize targets; the per-arch gVisor pre-hook rewrites the shared embedded pkg/tools/assets/gvisor.tar.zstd
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"
-          args: release --clean
+          args: release --clean --parallelism 1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
