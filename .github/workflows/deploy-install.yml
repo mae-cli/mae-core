@@ -1,1 +1,35 @@
-deploy-install.yml
+name: Deploy install script
+
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - "scripts/install.sh"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-install
+  cancel-in-progress: false
+
+permissions:
+  id-token: write # OIDC: IAM role for S3
+
+env:
+  DL_BUCKET: mae-cli-dl-343647980472
+  DL_REGION: eu-west-1
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::343647980472:role/github-actions-mae-core-dl
+          aws-region: ${{ env.DL_REGION }}
+
+      - name: Upload install.sh
+        run: |
+          aws s3 cp scripts/install.sh "s3://${DL_BUCKET}/dl/install.sh" \
+            --cache-control "max-age=300" --content-type "text/plain"
