@@ -23,7 +23,7 @@ builds:
         # NB: goreleaser execs multi-line cmd blocks without a shell, so wrap in sh -c.
         # gVisor >= 20260831 no longer publishes a bare runsc; ship the release tarball
         # (runsc + gvisor-bin/ at its root) and verify it against the published sha512.
-        - cmd: sh -c 'set -e; garch="{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}"; base="https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE:-20261123.1}/${garch}"; mkdir -p pkg/tools/assets; curl -fsSL "$base/gvisor.tar.zstd" -o pkg/tools/assets/gvisor.tar.zstd; curl -fsSL "$base/gvisor.tar.zstd.sha512" -o pkg/tools/assets/gvisor.tar.zstd.sha512; (cd pkg/tools/assets && sha512sum -c gvisor.tar.zstd.sha512); rm -f pkg/tools/assets/gvisor.tar.zstd.sha512'
+        - cmd: sh -c 'set -e; garch="{{ if eq .Arch "amd64" }}x86_64{{ else if eq .Arch "arm64" }}aarch64{{ else }}{{ .Arch }}{{ end }}"; base="https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE:-20261123.1}/${garch}"; mkdir -p pkg/tools/assets; curl -fsSL "$base/gvisor.tar.zstd" -o pkg/tools/assets/gvisor.tar.zstd; curl -fsSL "$base/gvisor.tar.zstd.sha512" -o pkg/tools/assets/gvisor.tar.zstd.sha512; (cd pkg/tools/assets && sha512sum -c gvisor.tar.zstd.sha512); rm -f pkg/tools/assets/gvisor.tar.zstd.sha512'
 
 archives:
   - id: mae-archives # distinct from build id so blobs can skip raw binaries
