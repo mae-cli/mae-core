@@ -1,0 +1,65 @@
+version: 2
+
+project_name: mae
+
+# Runs once before the pipeline; uploaded by blobs below.
+# On a tag push GITHUB_REF_NAME is refs/tags/vX.Y.Z -> latest.txt holds X.Y.Z.
+before:
+  hooks:
+    # NB: before hooks run before --clean wipes dist/, so write outside dist/
+    - sh -c 'v="${GITHUB_REF_NAME#refs/tags/}"; v="${v#v}"; printf "%s\n" "${v:-snapshot}" > latest.txt'
+
+builds:
+  - id: mae
+    main: ./cmd/mae
+    binary: mae
+    goos: [linux]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w
+      - -X github.com/mae-cli/mae-core/pkg/config.Version={{ .Version }}
+    hooks:
+      pre:
+        - cmd: |
+            set -e
+            garch="{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}"
+            mkdir -p pkg/tools/assets .gvisor
+            curl -fsSL "https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE:-latest}/${garch}/runsc" -o .gvisor/runsc
+            chmod +x .gvisor/runsc
+            tar --zstd -cf pkg/tools/assets/gvisor.tar.zstd -C .gvisor runsc
+            rm -rf .gvisor
+
+archives:
+  - id: mae-archives # distinct from build id so blobs can skip raw binaries
+    name_template: "mae_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+signs:
+  - id: sign
+    cmd: cosign # explicit: default is gpg
+    artifacts: checksum # keyless cosign -> checksums.txt.sig + checksums.txt.bundle
+    args:
+      - sign-blob
+      - --yes
+      - --output-signature
+      - ${artifact}.sig
+      - --bundle
+      - ${artifact}
+      - ${artifact}
+
+blobs:
+  - provider: s3
+    bucket: "{{ .Env.DL_BUCKET }}" # defined once in the workflow env
+    region: eu-west-1 # must match the bucket's actual region
+    directory: dl # -> https://get.mae-cli.com/dl/...
+    ids: [mae-archives, checksum, sign]
+    extra_files:
+      - glob: ./latest.txt
+        name_template: latest.txt
+      - glob: ./scripts/install.sh # keep in sync via deploy-install.yml too
+        name_template: install.sh
+
+changelog:
+  disable: true
