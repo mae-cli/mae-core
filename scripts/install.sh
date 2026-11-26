@@ -74,10 +74,10 @@ main() {
   curl -fsSL "$BASE/checksums.txt" -o "$tmp/checksums.txt" || err "could not download checksums.txt"
 
   if command -v cosign >/dev/null 2>&1; then
-    curl -fsSL "$BASE/checksums.txt.bundle" -o "$tmp/checksums.txt.bundle" ||
-      err "could not download checksums.txt.bundle"
+    curl -fsSL "$BASE/checksums.txt.sigstore.json" -o "$tmp/checksums.txt.sigstore.json" ||
+      err "could not download checksums.txt.sigstore.json"
     cosign verify-blob \
-      --bundle "$tmp/checksums.txt.bundle" \
+      --bundle "$tmp/checksums.txt.sigstore.json" \
       --certificate-oidc-issuer https://token.actions.githubusercontent.com \
       --certificate-identity-regexp "https://github.com/${REPO}/" \
       "$tmp/checksums.txt" || err "signature verification failed, refusing to install"
