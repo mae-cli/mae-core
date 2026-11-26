@@ -4,10 +4,11 @@
 # Optional environment variables:
 #   MAE_VERSION      Install a specific version, e.g. MAE_VERSION=0.1.0-beta.1
 #   MAE_INSTALL_DIR  Install location (default: $HOME/.local/bin)
+#   MAE_BASE         Download mirror (default: https://get.mae-cli.com/dl)
 
 set -eu
 
-BASE="https://get.mae-cli.com/dl"
+BASE="${MAE_BASE:-https://get.mae-cli.com/dl}"
 REPO="mae-cli/mae-core" # pins the cosign signing identity
 BIN="mae"
 
@@ -66,7 +67,8 @@ main() {
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
 
-  say "Installing $BIN v$version ($os/$arch)"
+  say "==> mae v$version ($os/$arch)"
+  say "    download: $BASE/$archive"
 
   curl -fsSL "$BASE/$archive" -o "$tmp/$archive" || err "download failed: $BASE/$archive"
   curl -fsSL "$BASE/checksums.txt" -o "$tmp/checksums.txt" || err "could not download checksums.txt"
@@ -79,33 +81,43 @@ main() {
       --certificate-oidc-issuer https://token.actions.githubusercontent.com \
       --certificate-identity-regexp "https://github.com/${REPO}/" \
       "$tmp/checksums.txt" || err "signature verification failed, refusing to install"
-    say "signature verified (cosign keyless, $REPO)"
+    say "    signature: verified (cosign keyless, $REPO)"
   else
-    say "warning: cosign not found; skipping signature check (sha256 is still verified)"
+    say "    signature: skipped (cosign not installed); sha256 still verified below"
   fi
 
   expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
   [ -n "$expected" ] || err "no checksum listed for $archive"
   actual=$(sha256 "$tmp/$archive")
   [ "$expected" = "$actual" ] || err "checksum mismatch, refusing to install"
+  say "    checksum: verified (sha256)"
 
   tar -xzf "$tmp/$archive" -C "$tmp" "$BIN"
   mkdir -p "$install_dir"
   install -m 755 "$tmp/$BIN" "$install_dir/$BIN"
 
-  say "Installed to $install_dir/$BIN"
+  say "==> installed $install_dir/$BIN"
   case ":$PATH:" in
     *":$install_dir:"*) ;;
-    *) say "Add it to your PATH: export PATH=\"$install_dir:\$PATH\"" ;;
+    *) say "    PATH: not on it yet - add with: export PATH=\"$install_dir:\$PATH\"" ;;
   esac
-  say "Run: $BIN --version"
 
-  # Prerequisites are never auto-installed; we only point at them.
-  if ! command -v ollama >/dev/null 2>&1; then
-    say "note: ollama not found - mae-core needs it for local model serving (https://ollama.com/download) and at least one model pulled"
+  say "==> next steps"
+  say "    $BIN --version    # confirm the install"
+  say "    $BIN --help       # CLI reference"
+  say "    prerequisites (checked, never auto-installed):"
+  if command -v ollama >/dev/null 2>&1; then
+    say "      [ok]      ollama"
+  else
+    say "      [missing] ollama - required: mae-core routes all model calls through a"
+    say "                local ollama server. Install: https://ollama.com/download"
+    say "                then pull a model, e.g.: ollama pull llama3.2"
   fi
-  if ! command -v podman >/dev/null 2>&1; then
-    say "note: podman not found - needed for sandboxed code execution, run_code/run_file (https://docs.podman.io/en/latest/installation.html)"
+  if command -v podman >/dev/null 2>&1; then
+    say "      [ok]      podman"
+  else
+    say "      [missing] podman - required for sandboxed code execution (run_code / run_file)"
+    say "                Install: https://docs.podman.io/en/latest/installation.html"
   fi
 }
 

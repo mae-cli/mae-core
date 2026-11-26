@@ -54,7 +54,7 @@ blobs:
     extra_files:
       - glob: ./latest.txt
         name_template: latest.txt
-      - glob: ./scripts/install.sh # keep in sync via deploy-install.yml too
+      - glob: ./scripts/install.sh # keep in sync via deploy-install.yml too\n      # cosign --bundle output is not auto-tagged with the sign id, so list it explicitly\n      - glob: ./dist/checksums.txt.bundle\n        name_template: checksums.txt.bundle
         name_template: install.sh
 
 changelog:
