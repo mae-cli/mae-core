@@ -22,7 +22,7 @@ jobs:
       - uses: sigstore/cosign-installer@v3 # signs: needs the cosign binary
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::<ACCOUNT_ID>:role/github-actions-mae-core-dl
+          role-to-assume: arn:aws:iam::343647980472:role/github-actions-mae-core-dl
           aws-region: ${{ env.DL_REGION }}
       # no --parallel: per-arch gVisor pre-hook rewrites a shared file
       - uses: goreleaser/goreleaser-action@v6
