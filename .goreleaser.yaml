@@ -20,14 +20,8 @@ builds:
       - -X github.com/mae-cli/mae-core/pkg/config.Version={{ .Version }}
     hooks:
       pre:
-        - cmd: |
-            set -e
-            garch="{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}"
-            mkdir -p pkg/tools/assets .gvisor
-            curl -fsSL "https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE:-latest}/${garch}/runsc" -o .gvisor/runsc
-            chmod +x .gvisor/runsc
-            tar --zstd -cf pkg/tools/assets/gvisor.tar.zstd -C .gvisor runsc
-            rm -rf .gvisor
+        # NB: goreleaser execs multi-line cmd blocks without a shell, so wrap in sh -c
+        - cmd: sh -c 'set -e; garch="{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}"; mkdir -p pkg/tools/assets .gvisor; curl -fsSL "https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE:-latest}/${garch}/runsc" -o .gvisor/runsc; chmod +x .gvisor/runsc; tar --zstd -cf pkg/tools/assets/gvisor.tar.zstd -C .gvisor runsc; rm -rf .gvisor'
 
 archives:
   - id: mae-archives # distinct from build id so blobs can skip raw binaries
