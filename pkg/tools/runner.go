@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -85,6 +86,9 @@ var (
 	runscPath  string
 	gvisorErr  error
 )
+
+// goos is a package-level seam so tests can exercise non-Linux behavior on any host.
+var goos = runtime.GOOS
 
 func newBaseRunner(allowedRoot string, extraImages ...string) baseRunner {
 	if abs, err := filepath.Abs(allowedRoot); err == nil {
@@ -213,39 +217,51 @@ func nprocFor(image string) int {
 	return 128
 }
 
-func (b baseRunner) run(ctx context.Context, image string, mountWorkspace bool, stdin string, execCmd []string) (string, error) {
-	if err := b.checkImage(image); err != nil {
-		return "", err
+// gvisorRuntimeArgs returns the podman flags that plug gVisor (runsc) in as
+// the OCI runtime. runsc is a Linux binary and gVisor only supports Linux, so
+// on macOS this returns nil: podman then runs containers with its default
+// runtime inside the podman machine VM, which is the isolation boundary there.
+func gvisorRuntimeArgs() ([]string, error) {
+	if goos != "linux" {
+		return nil, nil
 	}
-	if err := b.ensureImage(ctx, image); err != nil {
-		return "", err
-	}
-
 	runsc, err := ensureGvisorExtracted()
 	if err != nil {
-		return "", fmt.Errorf("gvisor setup failed: %w", err)
+		return nil, err
 	}
+	return []string{"--runtime", runsc, "--runtime-flag", "ignore-cgroups"}, nil
+}
 
-	ctx, cancel := context.WithTimeout(ctx, runTimeout+5*time.Second)
-	defer cancel()
+// sandboxSpec carries everything needed to assemble the sandbox command line.
+type sandboxSpec struct {
+	name        string
+	image       string
+	runtimeArgs []string // podman global flags (gVisor on Linux only)
+	nproc       int
+	mountRoot   string // workspace mount source; empty = no workspace mount
+	stdin       bool
+	execCmd     []string
+}
 
-	name := containerName()
-	nproc := nprocFor(image)
-
-	cmdArgs := []string{
-		"--user", "--scope", "-q",
-		"-p", "MemoryMax=1G",
-		"-p", "MemorySwapMax=0",
-		"-p", "TasksMax=2048",
-		"-p", "CPUQuota=100%",
-		"podman",
-		"--runtime", runsc,
-		"--runtime-flag", "ignore-cgroups",
+// buildSandboxInvocation assembles the command that launches the sandboxed
+// podman run, returning the binary and its argv.
+//
+// Linux: podman is wrapped in a transient systemd user scope (cgroup limits as
+// -p properties) and gVisor is plugged in via --runtime runsc.
+// macOS: runsc cannot execute on the host and systemd does not exist, so podman
+// is exec'd directly with its default runtime inside the podman machine VM and
+// the scope limits are expressed as podman run flags instead.
+func buildSandboxInvocation(goos string, spec sandboxSpec) (string, []string) {
+	podmanArgs := []string{"podman"}
+	if goos == "linux" {
+		podmanArgs = append(podmanArgs, spec.runtimeArgs...)
+	}
+	podmanArgs = append(podmanArgs,
 		"run", "--rm",
-		"--name", name,
+		"--name", spec.name,
 		"--pull=never",
 		"--network=none",
-		"--ulimit", fmt.Sprintf("nproc=%d:%d", nproc, nproc),
+		"--ulimit", fmt.Sprintf("nproc=%d:%d", spec.nproc, spec.nproc),
 		"--read-only",
 		"--tmpfs=/tmp:rw,nosuid,nodev,size=128m",
 		"--env=HOME=/tmp",
@@ -255,25 +271,82 @@ func (b baseRunner) run(ctx context.Context, image string, mountWorkspace bool, 
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
 		fmt.Sprintf("--timeout=%d", int(runTimeout.Seconds())),
+	)
+	if goos == "linux" {
+		if selinuxEnforcing() {
+			// gVisor rejects specs that carry an SELinux label.
+			podmanArgs = append(podmanArgs, "--security-opt=label=disable")
+		}
+	} else {
+		// No systemd scope off-Linux: same limits as podman flags.
+		// --memory-swap equal to --memory leaves zero swap (cf. MemorySwapMax=0).
+		podmanArgs = append(podmanArgs,
+			"--memory=1g",
+			"--memory-swap=1g",
+			"--pids-limit=2048",
+			"--cpus=1",
+		)
 	}
-	if selinuxEnforcing() {
-		// gVisor rejects specs that carry an SELinux label.
-		cmdArgs = append(cmdArgs, "--security-opt=label=disable")
-	}
-	if mountWorkspace {
-		cmdArgs = append(cmdArgs,
+	if spec.mountRoot != "" {
+		podmanArgs = append(podmanArgs,
 			"--userns=keep-id",
-			"-v", fmt.Sprintf("%s:/workspace:ro", b.allowedRoot),
+			"-v", fmt.Sprintf("%s:/workspace:ro", spec.mountRoot),
 			"-w", "/workspace",
 		)
 	}
-	if stdin != "" {
-		cmdArgs = append(cmdArgs, "-i")
+	if spec.stdin {
+		podmanArgs = append(podmanArgs, "-i")
 	}
-	cmdArgs = append(cmdArgs, image)
-	cmdArgs = append(cmdArgs, execCmd...)
+	podmanArgs = append(podmanArgs, spec.image)
+	podmanArgs = append(podmanArgs, spec.execCmd...)
 
-	cmd := exec.CommandContext(ctx, "systemd-run", cmdArgs...)
+	if goos == "linux" {
+		// Transient systemd user scope provides the cgroup accounting.
+		scope := append([]string{
+			"--user", "--scope", "-q",
+			"-p", "MemoryMax=1G",
+			"-p", "MemorySwapMax=0",
+			"-p", "TasksMax=2048",
+			"-p", "CPUQuota=100%",
+		}, podmanArgs...)
+		return "systemd-run", scope
+	}
+	return podmanArgs[0], podmanArgs[1:]
+}
+
+func (b baseRunner) run(ctx context.Context, image string, mountWorkspace bool, stdin string, execCmd []string) (string, error) {
+	if err := b.checkImage(image); err != nil {
+		return "", err
+	}
+	if err := b.ensureImage(ctx, image); err != nil {
+		return "", err
+	}
+
+	runtimeArgs, err := gvisorRuntimeArgs()
+	if err != nil {
+		return "", fmt.Errorf("gvisor setup failed: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, runTimeout+5*time.Second)
+	defer cancel()
+
+	mountRoot := ""
+	if mountWorkspace {
+		mountRoot = b.allowedRoot
+	}
+
+	name := containerName()
+	bin, argv := buildSandboxInvocation(goos, sandboxSpec{
+		name:        name,
+		image:       image,
+		runtimeArgs: runtimeArgs,
+		nproc:       nprocFor(image),
+		mountRoot:   mountRoot,
+		stdin:       stdin != "",
+		execCmd:     execCmd,
+	})
+
+	cmd := exec.CommandContext(ctx, bin, argv...)
 	cmd.WaitDelay = 5 * time.Second
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(strings.TrimSpace(stdin) + "\n")

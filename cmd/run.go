@@ -51,8 +51,6 @@ func init() {
 	runCmd.Flags().BoolVarP(&flagContinue, "continue", "c", false, "continue the most recent conversation")
 	runCmd.Flags().BoolVarP(&flagInteractive, "interactive", "i", false, "stay open for follow-up messages (/exit or Ctrl-D to quit)")
 	runCmd.Flags().BoolVarP(&flagYes, "yes", "y", false, "auto-approve destructive tool calls (for non-interactive/scripted runs; each call is logged)")
-
-	rootCmd.AddCommand(runCmd)
 }
 
 func runPrompt(cmd *cobra.Command, args []string) error {

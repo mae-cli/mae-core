@@ -56,11 +56,14 @@ before/at beta where marked.
   schema changes then go through `store.Migrate` (PRAGMA user_version).
 
 ## Build & packaging
-- **gVisor runsc asset**: `pkg/tools/assets/gvisor.tar.zstd` is a local,
-  gitignored artifact. Fresh clones now build fine (the assets dir embeds the
-  checked-in `extensions.json`); sandboxed execution fails with a clear
-  "not embedded" error until you place the real archive there —
-  `eval/build.sh` checks for it.
+- **gVisor runsc asset (Linux-only)**: `pkg/tools/assets/gvisor.tar.zstd` is a
+  local, gitignored artifact. Fresh clones now build fine (the assets dir
+  embeds the checked-in `extensions.json`); on Linux, sandboxed execution
+  fails with a clear "not embedded" error until you place the real archive
+  there — `eval/build.sh` checks for it. On macOS gVisor is never used
+  (runsc is a Linux binary), so the asset is not required there and the
+  sandbox runs on podman's default runtime inside the podman machine VM;
+  CI exercises the darwin path on `macos-latest`.
 
 ## Protocol & UX
 - **Timeouts policy**: written down in the doc comment on the
