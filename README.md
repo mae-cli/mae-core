@@ -122,16 +122,18 @@ SQLite with `PRAGMA user_version` migrations (`store.Migrate`), WAL mode and sin
 
 ```
 mae run [task] [--chat ID | -c] [-i] [-v] [--debug] [-y]
-mae chats list | rm <id>... [--hard]
+mae chats list [--trash] | rm <id>... [--hard] [-y]
 mae mcp add <name> [--env K=V] [--force] -- <command> [args...]
 mae mcp remove <name> | list
 ```
+
+Aliases: `chats` = `history`, `list` = `ls`, `chats rm` = `delete`, `mcp remove` = `rm`.
 
 Global flag: `--no-color`
 
 ## Configuration
 
-Config lives at `~/.mae/config.json`. Parsing is strict: unknown keys, trailing data and future versions are errors (syntax errors report line:column), and the file must not be group- or world-accessible.
+Config lives at `~/.mae/config.json`. Parsing is strict: unknown keys, trailing data and future versions are errors (syntax errors report line:column), and the file must not be group- or world-writable (`secrets.json` is stricter: no group/other access at all).
 
 ```json
 {
