@@ -3,7 +3,9 @@
 **mae** (Multi Agent Engine) is a CLI-only orchestration engine written in Go. It takes a
 plain-language task, classifies it, routes it to the best local [Ollama](https://ollama.com)
 model, plans multi-step work, executes it with sandboxed tools, and streams the result.
-Execution is containerised with **podman + gVisor**; state lives in **SQLite**; the CLI is
+Execution is containerised with **podman + gVisor** on Linux; on macOS gVisor is
+Linux-only, so the sandbox runs on podman's default runtime inside the **podman
+machine VM** instead. State lives in **SQLite**; the CLI is
 built with **cobra**.
 
 `mae-core` is the single-node core. `mae-cluster` (separate repo) extends it with remote
@@ -13,8 +15,9 @@ worker nodes over gRPC — the wire contracts it needs are written down in code 
 ## Quick start
 
 ```bash
-# build (the embedded gVisor runsc, pkg/tools/assets/gvisor.tar.zstd, is a local
-# gitignored artifact — place it there first; eval/build.sh checks for it)
+# build (on Linux the embedded gVisor runsc, pkg/tools/assets/gvisor.tar.zstd,
+# is a local gitignored artifact — place it there first; eval/build.sh checks
+# for it. On macOS gVisor is unused and not required)
 eval/build.sh                 # or: go build -o bin/mae ./cmd/mae
 
 mae run "List the files in the workspace"                 # one-shot task
@@ -26,7 +29,9 @@ mae mcp add fetch -- uvx mcp-server-fetch                # attach an MCP tool se
 ```
 
 Requires: Go ≥ 1.27.1, a running `ollama` with at least one model pulled, and podman
-(rootless) for sandboxed code execution (`run_code` / `run_file` / `shell_exec`).
+for sandboxed code execution (`run_code` / `run_file` / `shell_exec`): rootless
+with gVisor on Linux, or a running `podman machine` on macOS (gVisor is
+Linux-only and is skipped there).
 
 stdout carries **only the answer**; all progress (status, tool calls, model loads,
 sandbox setup, warnings) goes to stderr, so `mae run ... | jq` style piping is safe.
@@ -90,7 +95,8 @@ Every step of execution is a stream of `task.Chunk` values back to the CLI.
   TTY and without `-y`, destructive calls are denied.
 - Workspaces are isolated under `allowed_root` (`~/.mae/workspaces/<chat-id>` by default) —
   never the repo you launched mae from.
-- Sandboxed execution (podman + gVisor) with per-tool timeouts; tool output is truncated on
+- Sandboxed execution (podman + gVisor on Linux; podman's default runtime in the machine
+  VM on macOS) with per-tool timeouts; tool output is truncated on
   rune boundaries; history sent to the model is capped to ¾ of the model's context window.
 
 ### UX
