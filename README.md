@@ -39,6 +39,8 @@ curl -sSL https://get.mae-cli.com | sh
   - **Linux:** rootless podman.
   - **macOS:** a running podman machine (`podman machine init && podman machine start`).
 
+On an interactive first `mae run`, mae offers to install/start missing prerequisites after a `y/N` confirmation per step. Headless runs never auto-install: a missing ollama is a hard error with instructions, a missing podman only disables sandboxed tools (warning).
+
 Configuration lives in `~/.mae/config.json`. See the [configuration docs](https://mae-cli.com/docs?page=core-config) for all options.
 
 ## mae-cluster

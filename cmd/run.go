@@ -82,6 +82,17 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("load node config: %w", err)
 	}
 
+	stdinIsTTY := false
+	if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
+		stdinIsTTY = true
+	}
+
+	// Interactive runs may install/start missing prerequisites after a y/N
+	// prompt; headless runs fail fast (ollama) or warn (podman) instead.
+	if err := ensurePrereqs(ctx, cmd, stdinIsTTY); err != nil {
+		return err
+	}
+
 	// Initialize store
 	st, closeStore, err := openStore(ctx, appCfg.DBPath)
 	if err != nil {
@@ -98,7 +109,6 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	stdinIsTTY := false
 	stdinReader := bufio.NewReader(os.Stdin)
 	var approver agent.Approver = agent.DenyApprover{}
 
@@ -108,12 +118,8 @@ func runPrompt(cmd *cobra.Command, args []string) error {
 		// destructive call once (never "always") and log it for audit.
 		approver = agent.AutoApprove{}
 		logger.PrintStderrWarn("--yes: auto-approving destructive tool calls this run")
-		if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
-			stdinIsTTY = true
-		}
 	default:
-		if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
-			stdinIsTTY = true
+		if stdinIsTTY {
 			approver = agent.NewTerminalApprover(stdinReader, logger.ConsoleErr())
 		}
 	}
