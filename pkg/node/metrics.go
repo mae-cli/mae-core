@@ -99,9 +99,10 @@ func CollectDynamicTelemetry(ctx context.Context, info *Snapshot, ollamaClient *
 			info.LoadedModels = loaded
 		}
 
-		// Throttle on-disk model listing & hash computation to once every 30 seconds
+		// Throttle on-disk model listing & hash computation. 5s so a warming
+		// ollama (models appearing right after startup) is noticed quickly.
 		hashMu.Lock()
-		if time.Since(lastHashTime) > 30*time.Second {
+		if time.Since(lastHashTime) > 5*time.Second {
 			available, err := ollamaClient.GetModels(ctx)
 			if err == nil {
 				cachedHash = computeModelHashFromOllama(available)

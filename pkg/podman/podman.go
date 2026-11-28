@@ -5,12 +5,16 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/mae-cli/mae-core/pkg/logger"
 )
+
+// goos is a package-level seam so tests can exercise per-OS behavior on any host.
+var goos = runtime.GOOS
 
 var (
 	cacheMu       sync.RWMutex
@@ -59,6 +63,30 @@ func IsRunning() bool {
 	return ok
 }
 
+// installCommand returns the shell command that installs podman on the given OS.
+func installCommand(os string) (string, []string) {
+	if os == "darwin" {
+		return "sh", []string{"-c", "brew install podman"}
+	}
+	return "sh", []string{"-c", "sudo apt-get update && sudo apt-get install -y podman"}
+}
+
+// startupCommands returns the commands that bring the podman engine up on the
+// given OS: the rootless user socket via systemd on Linux, the VM via
+// 'podman machine' on macOS.
+func startupCommands(os, podmanPath string) [][]string {
+	if os == "darwin" {
+		return [][]string{
+			{podmanPath, "machine", "init"}, // errors harmlessly if a machine already exists
+			{podmanPath, "machine", "start"},
+		}
+	}
+	return [][]string{
+		{"systemctl", "--user", "start", "podman.socket"},
+		{podmanPath, "machine", "start"},
+	}
+}
+
 // Checks if the 'podman' binary exists in PATH.
 func EnsureInstalled() (string, error) {
 	path, err := exec.LookPath("podman")
@@ -68,7 +96,8 @@ func EnsureInstalled() (string, error) {
 
 	logger.Info("Podman binary not found, initiating installation...")
 
-	cmd := exec.Command("sh", "-c", "sudo apt-get update && sudo apt-get install -y podman")
+	name, args := installCommand(goos)
+	cmd := exec.Command(name, args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 
@@ -87,8 +116,9 @@ func EnsureInstalled() (string, error) {
 	return path, nil
 }
 
-// Verifies that the Podman service/engine is responding,
-// ensuring gVisor is configured if a runsc path is provided.
+// Verifies that the Podman service/engine is responding. The runscPath
+// variadic is accepted for backwards compatibility but unused: gVisor wiring
+// lives in pkg/tools and is Linux-only.
 func EnsureRunning(podmanPath string, runscPath ...string) error {
 	if IsRunning() {
 		logger.Info("Podman engine is responsive")
@@ -97,8 +127,9 @@ func EnsureRunning(podmanPath string, runscPath ...string) error {
 
 	logger.Info("Podman service is not active, attempting service startup...")
 
-	_ = exec.Command("systemctl", "--user", "start", "podman.socket").Run()
-	_ = exec.Command(podmanPath, "machine", "start").Run()
+	for _, c := range startupCommands(goos, podmanPath) {
+		_ = exec.Command(c[0], c[1:]...).Run()
+	}
 
 	// Invalidate cache to force an immediate re-check
 	cacheMu.Lock()
