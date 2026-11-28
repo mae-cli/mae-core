@@ -5,7 +5,7 @@
 
 **mae** (Multi Agent Engine) is a CLI-only orchestration engine written in Go. Give it a plain-language task and it routes it to the best local [Ollama](https://ollama.com) model, plans multi-step work, runs it in a sandbox, and streams back the answer.
 
-📖 **Docs & website: [mae-cli.com](https://mae-cli.com/docs?page=core-overview)**
+📖 **Docs & website: [mae-cli.com](https://mae-cli.com)**
 
 Once installed, run a task with `mae run`:
 
