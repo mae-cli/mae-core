@@ -40,7 +40,7 @@ type Engine struct {
 	placementRetry time.Duration
 }
 
-// placementRetryInterval is how often a queued placement re-probes. Telemetry
+// is how often a queued placement re-probes. Telemetry
 // itself is refreshed on demand inside PickWorkerForStep (TTL-bounded).
 const placementRetryInterval = 15 * time.Second
 
@@ -326,7 +326,7 @@ func supportsThinking(n *node.Node, model string) bool {
 	return m != nil && m.SupportsThinking
 }
 
-// resolvePlannerThink maps the planner_think policy to a concrete choice:
+// maps the planner_think policy to a concrete choice:
 // "on"/"off" force thinking, "auto" (the default) follows the chosen model's
 // thinking capability.
 func resolvePlannerThink(policy string, n *node.Node, model string) bool {

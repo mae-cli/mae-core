@@ -82,7 +82,7 @@ func (g gitTool) Description() string     { return g.desc }
 func (g gitTool) Destructive() bool       { return g.destructive }
 func (g gitTool) Schema() json.RawMessage { return json.RawMessage(g.schema) }
 
-// Execute guarantees a repository exists before any git tool runs, so the
+// guarantees a repository exists before any git tool runs, so the
 // model never sees "not a git repository" and never has to know about git init.
 func (g gitTool) Execute(ctx context.Context, a json.RawMessage) (string, error) {
 	if err := ensureRepo(ctx, g.root); err != nil {

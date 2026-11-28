@@ -19,7 +19,7 @@ type turnOpts struct {
 	verbose  bool
 }
 
-// errUserInterrupted is returned when the run was cancelled by the user
+// is returned when the run was cancelled by the user
 // (Ctrl-C), so the CLI can exit with a clear message instead of
 // "context canceled".
 var errUserInterrupted = errors.New("interrupted by user (task stopped)")

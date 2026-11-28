@@ -5,7 +5,7 @@ import (
 	"github.com/mae-cli/mae-core/pkg/ollama"
 )
 
-// estCharsPerToken approximates tokenisation (~4 chars per token).
+// approximates tokenisation (~4 chars per token).
 const estCharsPerToken = 4
 
 // Approximates a message's token count, plus a small
@@ -14,7 +14,7 @@ func estimateTokens(s string) int {
 	return (len(s)+estCharsPerToken-1)/estCharsPerToken + 4
 }
 
-// historyBudget is how many tokens of conversation history may be sent:
+// is how many tokens of conversation history may be sent:
 // the model's effective context window minus a reserve for the system
 // prompt, the goal and the reply.
 func historyBudget(m *node.ModelInfo) int {

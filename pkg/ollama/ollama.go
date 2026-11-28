@@ -22,7 +22,7 @@ const (
 	OllamaEndpoint = "http://localhost:11434"
 )
 
-// DefaultNumCtx is the context window used when no override is configured.
+// is the context window used when no override is configured.
 func DefaultNumCtx() uint64 { return defaultNumCtx }
 
 // Holds the Ollama server settings that control VRAM / KV cache usage.

@@ -36,7 +36,7 @@ func NewClient() *Client {
 	}
 }
 
-// SetNumCtx overrides the default context window sent with chat/generate
+// overrides the default context window sent with chat/generate
 // requests (0 or negative keeps the default).
 func (c *Client) SetNumCtx(n int) {
 	if n > 0 {
@@ -44,7 +44,7 @@ func (c *Client) SetNumCtx(n int) {
 	}
 }
 
-// SetKeepAlive sets the keep_alive sent with every request, so a warmed model
+// sets the keep_alive sent with every request, so a warmed model
 // is not reset to the server default on the first chat call. "-1" means keep
 // forever; empty keeps the server default (omit the field).
 func (c *Client) SetKeepAlive(v string) {

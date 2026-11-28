@@ -30,7 +30,7 @@ func defaultNodeConfig() NodeConfig {
 	}
 }
 
-// FromConfig builds the node view from the resolved process config.
+// builds the node view from the resolved process config.
 func FromConfig(c config.Config) NodeConfig {
 	return NodeConfig{
 		AllowedRoot:    c.AllowedRoot,

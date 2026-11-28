@@ -13,7 +13,7 @@ import (
 	"github.com/mae-cli/mae-core/pkg/logger"
 )
 
-// goos is a package-level seam so tests can exercise per-OS behavior on any host.
+// is a package-level seam so tests can exercise per-OS behavior on any host.
 var goos = runtime.GOOS
 
 var (
@@ -63,7 +63,7 @@ func IsRunning() bool {
 	return ok
 }
 
-// installCommand returns the shell command that installs podman on the given OS.
+// returns the shell command that installs podman on the given OS.
 func installCommand(os string) (string, []string) {
 	if os == "darwin" {
 		return "sh", []string{"-c", "brew install podman"}
@@ -71,7 +71,7 @@ func installCommand(os string) (string, []string) {
 	return "sh", []string{"-c", "sudo apt-get update && sudo apt-get install -y podman"}
 }
 
-// startupCommands returns the commands that bring the podman engine up on the
+// returns the commands that bring the podman engine up on the
 // given OS: the rootless user socket via systemd on Linux, the VM via
 // 'podman machine' on macOS.
 func startupCommands(os, podmanPath string) [][]string {

@@ -40,7 +40,7 @@ func NewLocalNode(registry *task.TaskRegistry) *localNode {
 	return &localNode{registry: registry}
 }
 
-// SetRefresher installs the on-demand telemetry probe used at placement time.
+// installs the on-demand telemetry probe used at placement time.
 func (n *localNode) SetRefresher(f func() *node.Snapshot) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -65,7 +65,7 @@ func (n *localNode) SetSelf(info *node.Snapshot) {
 	}
 }
 
-// OnNodesChanged implements NodesChangeNotifier.
+// implements NodesChangeNotifier.
 func (n *localNode) OnNodesChanged(fn func()) {
 	n.mu.Lock()
 	n.onChange = fn

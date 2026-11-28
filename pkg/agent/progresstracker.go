@@ -33,7 +33,7 @@ func (p *progressTracker) observe(name string, args []byte) (int, error) {
 	return n, nil
 }
 
-// canonicalArgs normalises JSON argument key order so semantically identical
+// normalises JSON argument key order so semantically identical
 // calls fingerprint identically ({"a":1,"b":2} == {"b":2,"a":1}).
 func canonicalArgs(args []byte) string {
 	var v any

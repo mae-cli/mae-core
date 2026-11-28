@@ -42,7 +42,7 @@ func Execute(ctx context.Context) {
 	}
 }
 
-// NewBaseRootCmd exposes the base command for external modules (like mae-cluster) to extend
+// exposes the base command for external modules (like mae-cluster) to extend
 func NewBaseRootCmd() *cobra.Command {
 	return rootCmd
 }

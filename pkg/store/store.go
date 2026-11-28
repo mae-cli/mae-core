@@ -150,7 +150,7 @@ var migrationStatements = []string{
 	// );`,
 }
 
-// SchemaVersion is the latest schema version this build knows.
+// is the latest schema version this build knows.
 // It is stored in SQLite's PRAGMA user_version.
 const SchemaVersion = 2
 
@@ -160,7 +160,7 @@ type migration struct {
 	statements []string
 }
 
-// migrations are applied in order, each in its own transaction, skipping
+// are applied in order, each in its own transaction, skipping
 // versions the database already has. v1 is the original baseline (kept as
 // CREATE IF NOT EXISTS, so it is also the upgrade path for existing DBs,
 // which have user_version = 0).
@@ -192,7 +192,7 @@ var migrations = []migration{
 	},
 }
 
-// Migrate brings the database to SchemaVersion: it reads PRAGMA user_version
+// brings the database to SchemaVersion: it reads PRAGMA user_version
 // and applies every pending migration in its own transaction, stamping
 // user_version after each one.
 func (s *Store) Migrate(ctx context.Context) error {
@@ -234,5 +234,5 @@ func (s *Store) applyMigration(ctx context.Context, m migration) error {
 	return tx.Commit()
 }
 
-// InitSchema is kept for external modules (mae-cluster); it now runs Migrate.
+// is kept for external modules (mae-cluster); it now runs Migrate.
 func (s *Store) InitSchema(ctx context.Context) error { return s.Migrate(ctx) }

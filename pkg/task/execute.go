@@ -201,7 +201,7 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 	return stream.Send(&Chunk{Type: ChunkAnswer, Content: result, Done: true, Model: model, NodeID: nodeID, TaskID: t.ID})
 }
 
-// workspaceRoot returns the workspace for a task: Spec.Workdir if set,
+// returns the workspace for a task: Spec.Workdir if set,
 // else the WorkspaceKey (chat id, else task id). Either way it is a
 // sanitised slug confined under AllowedRoot — never the user's repo,
 // unless allowed_root itself was pointed at it (guarded at config load).

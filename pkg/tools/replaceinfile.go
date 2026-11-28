@@ -38,7 +38,7 @@ func (replaceInFile) Schema() json.RawMessage {
 }`)
 }
 
-// resolveInRoot confines a relative path to root. Reuse your write_file version if it has one.
+// confines a relative path to root. Reuse your write_file version if it has one.
 func resolveInRoot(root, p string) (full, rel string, err error) {
 	clean := strings.TrimPrefix(strings.TrimSpace(p), "/")
 	full = filepath.Join(root, clean)

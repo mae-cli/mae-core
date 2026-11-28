@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// setup points MAE_HOME and HOME at a temp dir and clears env overrides.
+// points MAE_HOME and HOME at a temp dir and clears env overrides.
 func setup(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

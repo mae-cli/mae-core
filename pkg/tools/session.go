@@ -55,7 +55,7 @@ func (s *Session) Enable(names ...string) {
 	}
 }
 
-// Search enables and returns the top matches (capped so a vague query can't flood context).
+// enables and returns the top matches (capped so a vague query can't flood context).
 func (s *Session) Search(query string, limit int) []Tool {
 	m := s.reg.Match(query)
 	if limit > 0 && len(m) > limit {
@@ -81,7 +81,7 @@ func (s *Session) Allows(name string) bool {
 	return false
 }
 
-// Get returns the tool only if it exists in the pool AND this run may use it.
+// returns the tool only if it exists in the pool AND this run may use it.
 func (s *Session) Get(name string) (Tool, bool) {
 	if !s.Allows(name) {
 		return nil, false

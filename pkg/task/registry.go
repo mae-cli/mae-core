@@ -44,7 +44,7 @@ func (r *TaskRegistry) Add(t *ActiveTask) {
 // Read
 // -----------------------------------------------------------------------------
 
-// Get returns a full copy of a live task, including its steps.
+// returns a full copy of a live task, including its steps.
 func (r *TaskRegistry) Get(id string) (ActiveTask, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

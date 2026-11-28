@@ -30,7 +30,7 @@ type Config struct {
 	NumCtx         int    // Ollama num_ctx override; 0 = built-in default (16384)
 }
 
-// defaultModelKeepAlive keeps a warmed model hot long enough that an
+// keeps a warmed model hot long enough that an
 // in-flight plan is not evicted mid-task by the server's 5m default.
 const defaultModelKeepAlive = "30m"
 

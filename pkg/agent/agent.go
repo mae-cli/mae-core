@@ -168,7 +168,7 @@ func (a *Agent) Run(ctx context.Context, history []ollama.ChatMessage, goal stri
 // Run helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-// hasToolResult reports whether the conversation already contains a tool result.
+// reports whether the conversation already contains a tool result.
 func hasToolResult(msgs []ollama.ChatMessage) bool {
 	for _, m := range msgs {
 		if m.Role == "tool" {
@@ -386,7 +386,7 @@ func (a *Agent) requireApproval(ctx context.Context, toolName string, toolArgs j
 // Utilities
 // ─────────────────────────────────────────────────────────────────────────────
 
-// thinkExceedsBudget reports whether streamed thinking chars (~4 chars per
+// reports whether streamed thinking chars (~4 chars per
 // token, same estimate as engine.estimateTokens) have passed the token
 // budget. budget <= 0 means unlimited.
 func thinkExceedsBudget(budgetTokens, thinkingChars int) bool {

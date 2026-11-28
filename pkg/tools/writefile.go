@@ -22,7 +22,7 @@ func (t writeFile) Description() string {
 		"An existing file is only replaced if overwrite is true."
 }
 
-// Destructive is true so every write goes through the approval prompt.
+// is true so every write goes through the approval prompt.
 func (t writeFile) Destructive() bool { return true }
 
 func (t writeFile) Schema() json.RawMessage {

@@ -137,7 +137,7 @@ func parseWatts(s string) float32 {
 // TODO: add other probes
 var gpuProbes = []GpuProbe{nvidiaProbe{} /*, amdProbe{}, appleProbe{} later */}
 
-// CollectGpuInfo queries nvidia-smi for full GPU stats and returns one
+// queries nvidia-smi for full GPU stats and returns one
 // GpuInfo per attached GPU. Returns nil slice (no error) if nvidia-smi
 // is not available — caller should treat as "no GPU on this node".
 func CollectGpuInfo(ctx context.Context) []GpuInfo {
@@ -154,7 +154,7 @@ func CollectGpuInfo(ctx context.Context) []GpuInfo {
 	return nil // CPU-only
 }
 
-// CollectVramTotal sums total VRAM across all GPUs. Kept for compat.
+// sums total VRAM across all GPUs. Kept for compat.
 func CollectVramTotal(ctx context.Context) uint64 {
 	var total uint64
 	for _, g := range CollectGpuInfo(ctx) {

@@ -31,7 +31,7 @@ var plannerRequirements = task.StepRequirements{
 
 const maxDepResultChars = 2000
 
-// maxParallelPlanSteps caps how many independent plan steps run at once.
+// caps how many independent plan steps run at once.
 const maxParallelPlanSteps = 4
 
 // ─── Planning ─────────────────────────────────────────────────────────────────
@@ -153,7 +153,7 @@ func (e *Engine) mcpCatalog() []tools.ToolInfo {
 
 // ─── Plan execution ───────────────────────────────────────────────────────────
 
-// gatherReady splits pending steps into ready (all deps done) and skipped
+// splits pending steps into ready (all deps done) and skipped
 // (some dep failed or was skipped) IDs, preserving plan order.
 func gatherReady(order []string, byID map[string]models.PlanStep) (ready, skipped []string) {
 	for _, id := range order {
@@ -346,7 +346,7 @@ func errString(err error) string {
 	return ""
 }
 
-// finalPlanResult decides what the user gets when a plan ends — outcome over
+// decides what the user gets when a plan ends — outcome over
 // process: the final step's result on success; if the final step failed or
 // was skipped, the last completed step's result with a caveat (plan status
 // "partial"); an error only when no step produced anything.

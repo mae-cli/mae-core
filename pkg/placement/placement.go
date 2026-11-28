@@ -220,7 +220,7 @@ func modelMatches(m *node.ModelInfo, req task.StepRequirements) bool {
 	return true
 }
 
-// ramFreeMb reports free system RAM in MB, clamped at 0 when over-used.
+// reports free system RAM in MB, clamped at 0 when over-used.
 // 0 also means "unknown" when RamTotalMb is 0.
 func ramFreeMb(info *node.Snapshot) uint64 {
 	if info.RamTotalMb == 0 || info.RamUsedMb > info.RamTotalMb {

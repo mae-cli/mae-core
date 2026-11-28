@@ -16,7 +16,7 @@ type placementScore struct {
 	a, b    int64
 }
 
-// betterThan compares tier by tier. When preferCapable is set, model size
+// compares tier by tier. When preferCapable is set, model size
 // outranks warmth (pay one cold load for quality — planner/coding/reasoning);
 // otherwise a warm model wins (fast TTFT, no reload thrash).
 func (s placementScore) betterThan(o placementScore, preferCapable bool) bool {

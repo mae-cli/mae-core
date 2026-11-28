@@ -39,7 +39,7 @@ func mustAsset(name string) []byte {
 	return b
 }
 
-// gvisorAsset returns the embedded gVisor archive, or a clear error when the
+// returns the embedded gVisor archive, or a clear error when the
 // gitignored gvisor.tar.zstd was never placed in pkg/tools/assets/.
 func gvisorAsset() ([]byte, error) {
 	b, err := assetsFS.ReadFile("assets/gvisor.tar.zstd")
@@ -87,7 +87,7 @@ var (
 	gvisorErr  error
 )
 
-// goos is a package-level seam so tests can exercise non-Linux behavior on any host.
+// is a package-level seam so tests can exercise non-Linux behavior on any host.
 var goos = runtime.GOOS
 
 func newBaseRunner(allowedRoot string, extraImages ...string) baseRunner {
@@ -217,7 +217,7 @@ func nprocFor(image string) int {
 	return 128
 }
 
-// gvisorRuntimeArgs returns the podman flags that plug gVisor (runsc) in as
+// returns the podman flags that plug gVisor (runsc) in as
 // the OCI runtime. runsc is a Linux binary and gVisor only supports Linux, so
 // on macOS this returns nil: podman then runs containers with its default
 // runtime inside the podman machine VM, which is the isolation boundary there.
@@ -243,7 +243,7 @@ type sandboxSpec struct {
 	execCmd     []string
 }
 
-// buildSandboxInvocation assembles the command that launches the sandboxed
+// assembles the command that launches the sandboxed
 // podman run, returning the binary and its argv.
 //
 // Linux: podman is wrapped in a transient systemd user scope (cgroup limits as
