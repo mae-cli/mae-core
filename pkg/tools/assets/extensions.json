@@ -1,0 +1,252 @@
+{
+  "extensions": [
+    {
+      "extension": ".json",
+      "type": "Data",
+      "mime_type": "application/json",
+      "description": "JavaScript Object Notation"
+    },
+    {
+      "extension": ".xml",
+      "type": "Data",
+      "mime_type": "application/xml",
+      "description": "Extensible Markup Language"
+    },
+    {
+      "extension": ".csv",
+      "type": "Data",
+      "mime_type": "text/csv",
+      "description": "Comma-Separated Values"
+    },
+    {
+      "extension": ".yaml",
+      "type": "Data",
+      "mime_type": "application/x-yaml",
+      "description": "YAML Ain't Markup Language"
+    },
+    {
+      "extension": ".html",
+      "type": "Web",
+      "mime_type": "text/html",
+      "description": "HyperText Markup Language"
+    },
+    {
+      "extension": ".css",
+      "type": "Web",
+      "mime_type": "text/css",
+      "description": "Cascading Style Sheets"
+    },
+    {
+      "extension": ".js",
+      "type": "Code",
+      "mime_type": "text/javascript",
+      "description": "JavaScript",
+      "image": "node:20-alpine",
+      "runner_cmd": ["node"]
+    },
+    {
+      "extension": ".ts",
+      "type": "Code",
+      "mime_type": "text/typescript",
+      "description": "TypeScript",
+      "image": "node:20-alpine",
+      "runner_cmd": ["npx", "ts-node"]
+    },
+    {
+      "extension": ".jsx",
+      "type": "Code",
+      "mime_type": "text/jsx",
+      "description": "JavaScript XML (React)",
+      "image": "node:20-alpine",
+      "runner_cmd": ["node"]
+    },
+    {
+      "extension": ".tsx",
+      "type": "Code",
+      "mime_type": "text/tsx",
+      "description": "TypeScript XML (React)",
+      "image": "node:20-alpine",
+      "runner_cmd": ["npx", "ts-node"]
+    },
+    {
+      "extension": ".py",
+      "type": "Code",
+      "mime_type": "text/x-python",
+      "description": "Python",
+      "image": "python:3.12-slim",
+      "runner_cmd": ["python3"]
+    },
+    {
+      "extension": ".java",
+      "type": "Code",
+      "mime_type": "text/x-java-source",
+      "description": "Java",
+      "image": "openjdk:21-slim",
+      "runner_cmd": ["java"]
+    },
+    {
+      "extension": ".go",
+      "type": "Code",
+      "mime_type": "text/x-go",
+      "description": "Go",
+      "image": "golang:1.27-alpine",
+      "runner_cmd": ["go", "run"]
+    },
+    {
+      "extension": ".rs",
+      "type": "Code",
+      "mime_type": "text/x-rust",
+      "description": "Rust",
+      "image": "rust:1.77-slim",
+      "runner_cmd": ["sh", "-c", "rustc $0 -o /tmp/app && /tmp/app"]
+    },
+    {
+      "extension": ".rb",
+      "type": "Code",
+      "mime_type": "text/x-ruby",
+      "description": "Ruby",
+      "image": "ruby:3.3-slim",
+      "runner_cmd": ["ruby"]
+    },
+    {
+      "extension": ".php",
+      "type": "Code",
+      "mime_type": "text/x-php",
+      "description": "PHP",
+      "image": "php:8.3-cli-alpine",
+      "runner_cmd": ["php"]
+    },
+    {
+      "extension": ".swift",
+      "type": "Code",
+      "mime_type": "text/x-swift",
+      "description": "Swift",
+      "image": "swift:5.9-slim",
+      "runner_cmd": ["swift"]
+    },
+    {
+      "extension": ".kt",
+      "type": "Code",
+      "mime_type": "text/x-kotlin",
+      "description": "Kotlin",
+      "image": "zenika/kotlin:latest",
+      "runner_cmd": ["kotlinc", "-script"]
+    },
+    {
+      "extension": ".c",
+      "type": "Code",
+      "mime_type": "text/x-c",
+      "description": "C",
+      "image": "gcc:13-slim",
+      "runner_cmd": ["sh", "-c", "gcc $0 -o /tmp/app && /tmp/app"]
+    },
+    {
+      "extension": ".cpp",
+      "type": "Code",
+      "mime_type": "text/x-c++src",
+      "description": "C++",
+      "image": "gcc:13-slim",
+      "runner_cmd": ["sh", "-c", "g++ $0 -o /tmp/app && /tmp/app"]
+    },
+    {
+      "extension": ".cs",
+      "type": "Code",
+      "mime_type": "text/x-csharp",
+      "description": "C#",
+      "image": "mcr.microsoft.com/dotnet/sdk:8.0",
+      "runner_cmd": ["dotnet", "script"]
+    },
+    {
+      "extension": ".sh",
+      "type": "Code",
+      "mime_type": "text/x-shellscript",
+      "description": "Shell Script",
+      "image": "alpine:latest",
+      "runner_cmd": ["sh"]
+    },
+    {
+      "extension": ".sql",
+      "type": "Database",
+      "mime_type": "application/sql",
+      "description": "Structured Query Language"
+    },
+    {
+      "extension": ".md",
+      "type": "Documentation",
+      "mime_type": "text/markdown",
+      "description": "Markdown"
+    },
+    {
+      "extension": ".txt",
+      "type": "Text",
+      "mime_type": "text/plain",
+      "description": "Plain Text"
+    },
+    {
+      "extension": ".pdf",
+      "type": "Document",
+      "mime_type": "application/pdf",
+      "description": "Portable Document Format"
+    },
+    {
+      "extension": ".png",
+      "type": "Image",
+      "mime_type": "image/png",
+      "description": "Portable Network Graphics"
+    },
+    {
+      "extension": ".jpg",
+      "type": "Image",
+      "mime_type": "image/jpeg",
+      "description": "JPEG Image"
+    },
+    {
+      "extension": ".gif",
+      "type": "Image",
+      "mime_type": "image/gif",
+      "description": "Graphics Interchange Format"
+    },
+    {
+      "extension": ".svg",
+      "type": "Image",
+      "mime_type": "image/svg+xml",
+      "description": "Scalable Vector Graphics"
+    },
+    {
+      "extension": ".webp",
+      "type": "Image",
+      "mime_type": "image/webp",
+      "description": "WebP Image"
+    },
+    {
+      "extension": ".mp3",
+      "type": "Audio",
+      "mime_type": "audio/mpeg",
+      "description": "MPEG Audio Layer 3"
+    },
+    {
+      "extension": ".wav",
+      "type": "Audio",
+      "mime_type": "audio/wav",
+      "description": "Waveform Audio"
+    },
+    {
+      "extension": ".mp4",
+      "type": "Video",
+      "mime_type": "video/mp4",
+      "description": "MPEG-4 Video"
+    },
+    {
+      "extension": ".zip",
+      "type": "Archive",
+      "mime_type": "application/zip",
+      "description": "ZIP Archive"
+    },
+    {
+      "extension": ".tar",
+      "type": "Archive",
+      "mime_type": "application/x-tar",
+      "description": "Tape Archive"
+    }
+  ]
+}

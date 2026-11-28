@@ -1,0 +1,100 @@
+package tools
+
+import (
+	"math"
+	"sort"
+	"strings"
+)
+
+var serverFiller = map[string]bool{"mcp": true, "server": true}
+
+func tokens(s string) []string {
+	f := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	})
+	out := make([]string, 0, len(f))
+	for _, w := range f {
+		w = strings.TrimSuffix(w, "s") // crude stem, applied to both sides
+		if len(w) >= 3 {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func set(ws []string, skip map[string]bool) map[string]bool {
+	m := make(map[string]bool, len(ws))
+	for _, w := range ws {
+		if !skip[w] {
+			m[w] = true
+		}
+	}
+	return m
+}
+
+func rank(query string, ts []Tool) []Tool {
+	q := tokens(query)
+	if len(q) == 0 || len(ts) == 0 {
+		return nil
+	}
+
+	type entry struct {
+		t      Tool
+		server map[string]bool
+		name   map[string]bool
+		desc   string
+	}
+	df := map[string]int{} // how many tools' names contain each word
+	es := make([]entry, 0, len(ts))
+	for _, t := range ts {
+		server, name, _ := strings.Cut(t.Name(), "__")
+		e := entry{
+			t:      t,
+			server: set(tokens(server), serverFiller),
+			name:   set(tokens(name), nil),
+			desc:   strings.ToLower(t.Description()),
+		}
+		for w := range e.name {
+			df[w]++
+		}
+		es = append(es, e)
+	}
+	// Words shared by many tools (create, list, get) get a low weight.
+	idf := func(w string) float64 {
+		return math.Log(1 + float64(len(ts))/float64(1+df[w]))
+	}
+
+	type scored struct {
+		t Tool
+		s float64
+	}
+	var hits []scored
+	for _, e := range es {
+		score, distinct, serverHit := 0.0, 0, false
+		for _, w := range q {
+			switch {
+			case e.server[w]:
+				score += 5
+				serverHit = true
+				distinct++
+			case e.name[w]:
+				score += idf(w)
+				distinct++
+			case len(w) >= 4 && strings.Contains(e.desc, w):
+				score += 0.3 * idf(w)
+			}
+		}
+		// A server hit is a strong signal alone; otherwise require two
+		// distinct name matches so a lone "create" can't pull anything in.
+		if serverHit || distinct >= 2 {
+			hits = append(hits, scored{e.t, score})
+		}
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].s > hits[j].s })
+
+	out := make([]Tool, len(hits))
+	for i, h := range hits {
+		out[i] = h.t
+	}
+	return out
+}

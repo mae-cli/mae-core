@@ -1,0 +1,22 @@
+# Secrets
+.env*
+
+# Build output
+bin/
+dist/
+latest.txt
+
+# Logs and temp
+logs/
+tmp
+
+# Large artifacts
+gvisor.tar.zstd
+
+# Local-only project files
+Makefile
+TODO.md
+LICENSE
+
+# Eval results
+eval/results/
