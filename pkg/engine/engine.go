@@ -91,7 +91,7 @@ func NewEngine(
 	classifierRequirements.ContextTokens = ctxTokens
 	plannerRequirements.ContextTokens = ctxTokens
 	titlerRequirements.ContextTokens = ctxTokens
-	return &Engine{
+	e := &Engine{
 		runner:         r,
 		cfg:            cfg,
 		approvers:      approvers,
@@ -101,6 +101,12 @@ func NewEngine(
 		placementWake:  make(chan struct{}, 1),
 		placementRetry: placementRetryInterval,
 	}
+	// If the node set reports roster changes (e.g. a worker just registered),
+	// wake queued placements immediately instead of waiting for the retry timer.
+	if nc, ok := nodes.(dispatch.NodesChangeNotifier); ok {
+		nc.OnNodesChanged(e.notifyPlacement)
+	}
+	return e
 }
 
 // Executes a task end to end. It is transport-agnostic: the api layer

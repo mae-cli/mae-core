@@ -15,12 +15,21 @@ type NodeSet interface {
 	PickWorkerForStep(req task.StepRequirements) placement.Result
 }
 
+// NodesChangeNotifier is optionally implemented by a NodeSet (e.g. the
+// cluster adapter). The engine registers a wake callback so that queued
+// placements re-run immediately when the roster changes (a worker registers
+// or its manifest arrives) instead of waiting for the retry timer.
+type NodesChangeNotifier interface {
+	OnNodesChanged(fn func())
+}
+
 type localNode struct {
 	mu          sync.RWMutex
 	self        *node.Node // replaced, never mutated in place
 	registry    *task.TaskRegistry
 	refresh     func() *node.Snapshot // on-demand telemetry probe; nil = never
 	lastRefresh time.Time
+	onChange    func() // wakes queued placements on self telemetry change
 }
 
 // refreshTTL bounds how often the on-demand probe runs, so a burst of
@@ -49,6 +58,17 @@ func (n *localNode) SetSelf(info *node.Snapshot) {
 	c := entry.Clone() // defensive copy, caller may keep mutating info
 	n.mu.Lock()
 	n.self = c
+	onChange := n.onChange
+	n.mu.Unlock()
+	if onChange != nil {
+		onChange()
+	}
+}
+
+// OnNodesChanged implements NodesChangeNotifier.
+func (n *localNode) OnNodesChanged(fn func()) {
+	n.mu.Lock()
+	n.onChange = fn
 	n.mu.Unlock()
 }
 
