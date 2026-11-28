@@ -44,7 +44,7 @@ type Engine struct {
 // itself is refreshed on demand inside PickWorkerForStep (TTL-bounded).
 const placementRetryInterval = 15 * time.Second
 
-// notifyPlacement wakes any queued placement (non-blocking).
+// Wakes any queued placement (non-blocking).
 func (e *Engine) notifyPlacement() {
 	select {
 	case e.placementWake <- struct{}{}:
@@ -52,7 +52,7 @@ func (e *Engine) notifyPlacement() {
 	}
 }
 
-// pickQueued retries placement until it succeeds, the failure is permanent, or
+// Retries placement until it succeeds, the failure is permanent, or
 // ctx is cancelled. Transient reasons (NoFitMemory, NoNodesOnline) mean "not
 // right now": the task waits — woken when any running task finishes, or every
 // placementRetry — instead of failing. notify, if set, reports the queueing.

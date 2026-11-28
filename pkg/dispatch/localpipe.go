@@ -18,7 +18,7 @@ func NewLocalPipe(ctx context.Context) *localPipe {
 	return &localPipe{ctx: ctx, Ch: make(chan *task.Chunk, 64)}
 }
 
-// Start runs fn in a goroutine and closes the stream when it returns.
+// Runs fn in a goroutine and closes the stream when it returns.
 func (p *localPipe) Start(fn func() error) {
 	go func() {
 		defer close(p.Ch)

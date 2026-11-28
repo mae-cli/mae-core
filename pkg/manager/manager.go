@@ -146,7 +146,7 @@ func (m *Manager) Title(ctx context.Context, prompt string) (string, error) {
 	return m.srv.Title(ctx, prompt)
 }
 
-// refreshSnapshot probes telemetry on demand (called at placement time via
+// Probes telemetry on demand (called at placement time via
 // localNode's refresher) and updates the model cache when the installed
 // model list changed.
 func (m *Manager) refreshSnapshot(ctx context.Context) *node.Snapshot {

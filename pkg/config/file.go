@@ -8,11 +8,11 @@ import (
 	"os"
 )
 
-// currentConfigVersion is the highest config.json schema version this build understands.
+// Highest config.json schema version this build understands.
 // A config file with a higher version is rejected instead of silently misparsed.
 const currentConfigVersion = 1
 
-// errUnsafePerms marks files whose mode bits leak access to group/others.
+// Marks files whose mode bits leak access to group/others.
 // InitConfig treats it as a hard error (fail closed), unlike parse warnings.
 var errUnsafePerms = errors.New("unsafe file permissions")
 
@@ -39,7 +39,7 @@ type serverConfig struct {
 	Port int `json:"port,omitempty"`
 }
 
-// checkFilePerms fails closed if an existing file has any of the forbidden
+// Fails closed if an existing file has any of the forbidden
 // mode bits set. A missing file is fine (nil).
 func checkFilePerms(path string, forbidden os.FileMode, why string) error {
 	fi, err := os.Stat(path)
@@ -55,7 +55,7 @@ func checkFilePerms(path string, forbidden os.FileMode, why string) error {
 	return nil
 }
 
-// lineCol converts a 1-based byte offset into a 1-based line/column pair.
+// Converts a 1-based byte offset into a 1-based line/column pair.
 func lineCol(data []byte, offset int64) (line, col int) {
 	line, col = 1, 1
 	for i := int64(0); i < offset && i < int64(len(data)); i++ {

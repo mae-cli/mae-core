@@ -8,7 +8,7 @@ import (
 // estCharsPerToken approximates tokenisation (~4 chars per token).
 const estCharsPerToken = 4
 
-// estimateTokens approximates a message's token count, plus a small
+// Approximates a message's token count, plus a small
 // per-message overhead for the role and message framing.
 func estimateTokens(s string) int {
 	return (len(s)+estCharsPerToken-1)/estCharsPerToken + 4
@@ -31,7 +31,7 @@ func historyBudget(m *node.ModelInfo) int {
 	return int(ctx * 3 / 4)
 }
 
-// fitHistory drops the oldest messages until the history fits maxTokens.
+// Drops the oldest messages until the history fits maxTokens.
 // The newest message is always kept. maxTokens <= 0 means no cap.
 func fitHistory(msgs []ollama.ChatMessage, maxTokens int) []ollama.ChatMessage {
 	if maxTokens <= 0 || len(msgs) == 0 {

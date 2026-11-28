@@ -72,13 +72,13 @@ func (e *Engine) classify(ctx context.Context, parentID, goal string, fwd func(*
 	return applyMultiStepGate(c, goal)
 }
 
-// sequencingPhrases mark a goal as explicitly multi-step.
+// Marks a goal as explicitly multi-step.
 var sequencingPhrases = []string{
 	"then", "after that", "and then", "followed by",
 	"step by step", "before that", "afterwards",
 }
 
-// normalizeGoal lowercases the goal and maps punctuation to spaces so
+// Lowercases the goal and maps punctuation to spaces so
 // phrase matching is insensitive to formatting.
 func normalizeGoal(goal string) string {
 	return strings.Map(func(r rune) rune {
@@ -89,7 +89,7 @@ func normalizeGoal(goal string) string {
 	}, strings.ToLower(goal))
 }
 
-// hasSequencing reports whether the goal explicitly sequences steps
+// Reports whether the goal explicitly sequences steps
 // ("first ... then ...", "after that", "step by step", ...).
 func hasSequencing(goal string) bool {
 	g := " " + normalizeGoal(goal) + " "
@@ -101,14 +101,14 @@ func hasSequencing(goal string) bool {
 	return false
 }
 
-// looksMultiStep is the code-side gate for multi_step: the classifier may
+// Is the code-side gate for multi_step: the classifier may
 // suggest a plan, but only an explicitly sequential or long goal gets one.
 // (>40 words, or a sequencing phrase)
 func looksMultiStep(goal string) bool {
 	return len(strings.Fields(normalizeGoal(goal))) > 40 || hasSequencing(goal)
 }
 
-// applyMultiStepGate makes the code gate decisive for explicitly sequential
+// Makes the code gate decisive for explicitly sequential
 // goals (force multi_step on, whatever the classifier said) and a pure veto
 // otherwise: a short, non-sequential goal never gets a plan. A merely long
 // goal (>40 words, no sequencing) is left to the classifier.

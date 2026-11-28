@@ -15,7 +15,7 @@ type NodeSet interface {
 	PickWorkerForStep(req task.StepRequirements) placement.Result
 }
 
-// NodesChangeNotifier is optionally implemented by a NodeSet (e.g. the
+// Optionally implemented by a NodeSet (e.g. the
 // cluster adapter). The engine registers a wake callback so that queued
 // placements re-run immediately when the roster changes (a worker registers
 // or its manifest arrives) instead of waiting for the retry timer.
@@ -32,7 +32,7 @@ type localNode struct {
 	onChange    func() // wakes queued placements on self telemetry change
 }
 
-// refreshTTL bounds how often the on-demand probe runs, so a burst of
+// Bounds how often the on-demand probe runs, so a burst of
 // placements (parallel plan steps) shares one query instead of N.
 const refreshTTL = 2 * time.Second
 

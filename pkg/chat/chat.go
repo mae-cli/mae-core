@@ -143,5 +143,4 @@ func (s *Service) Drain(ctx context.Context) {
 	}
 }
 
-// TODO: review
 var _ Titler = (*manager.Manager)(nil)
