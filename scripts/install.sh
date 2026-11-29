@@ -7,6 +7,9 @@
 #   MAE_INSTALL_DIR  Install location (default: $HOME/.local/bin)
 #   MAE_BASE         Download mirror (default depends on edition, see below)
 #   MAE_EDITION      core (default) | cluster — normally set by install-cluster.sh
+#   MAE_LATEST_URL / MAE_ARCHIVE_URL / MAE_CHECKSUMS_URL / MAE_SIG_URL
+#                    Per-file URL overrides (used by the site-rendered cluster
+#                    installer to bake in short-lived presigned URLs).
 
 set -eu
 
@@ -42,7 +45,10 @@ detect_arch() {
 
 latest_version() {
   # capture first: POSIX sh has no pipefail, so `curl | tr` could hide a curl failure
-  v=$(curl -fsSL "$BASE/latest.txt") || err "could not fetch latest version from $BASE/latest.txt"
+  # MAE_LATEST_URL overrides the endpoint (site-rendered cluster installer bakes
+  # in a short-lived presigned URL for the signed /cluster/ prefix).
+  url="${MAE_LATEST_URL:-$BASE/latest.txt}"
+  v=$(curl -fsSL "$url") || err "could not fetch latest version from $url"
   printf '%s' "$v" | tr -d '[:space:]'
 }
 
@@ -76,14 +82,20 @@ main() {
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
 
-  say "==> mae v$version ($EDITION edition, $os/$arch)"
-  say "    download: $BASE/$archive"
+  # Per-file URL overrides: the site-rendered cluster installer sets these to
+  # short-lived presigned URLs (the /cluster/ prefix rejects unsigned requests).
+  archive_url="${MAE_ARCHIVE_URL:-$BASE/$archive}"
+  checksums_url="${MAE_CHECKSUMS_URL:-$BASE/checksums.txt}"
+  sig_url="${MAE_SIG_URL:-$BASE/checksums.txt.sigstore.json}"
 
-  curl -fsSL "$BASE/$archive" -o "$tmp/$archive" || err "download failed: $BASE/$archive"
-  curl -fsSL "$BASE/checksums.txt" -o "$tmp/checksums.txt" || err "could not download checksums.txt"
+  say "==> mae v$version ($EDITION edition, $os/$arch)"
+  say "    download: $archive_url"
+
+  curl -fsSL "$archive_url" -o "$tmp/$archive" || err "download failed: $archive_url"
+  curl -fsSL "$checksums_url" -o "$tmp/checksums.txt" || err "could not download checksums.txt"
 
   if command -v cosign >/dev/null 2>&1; then
-    curl -fsSL "$BASE/checksums.txt.sigstore.json" -o "$tmp/checksums.txt.sigstore.json" ||
+    curl -fsSL "$sig_url" -o "$tmp/checksums.txt.sigstore.json" ||
       err "could not download checksums.txt.sigstore.json"
     cosign verify-blob \
       --bundle "$tmp/checksums.txt.sigstore.json" \

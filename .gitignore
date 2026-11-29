@@ -16,7 +16,6 @@ gvisor.tar.zstd
 # Local-only project files
 Makefile
 TODO.md
-LICENSE
 
 # Eval results
 eval/results/
