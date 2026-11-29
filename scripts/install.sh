@@ -1,20 +1,29 @@
 #!/bin/sh
 # MAE installer. Usage: curl -sSL https://get.mae-cli.com | sh
+# Cluster (paid) edition is served signed-only at https://get.mae-cli.com/cluster
 #
 # Optional environment variables:
 #   MAE_VERSION      Install a specific version, e.g. MAE_VERSION=0.1.0-beta.1
 #   MAE_INSTALL_DIR  Install location (default: $HOME/.local/bin)
-#   MAE_BASE         Download mirror (default: https://get.mae-cli.com/dl)
+#   MAE_BASE         Download mirror (default depends on edition, see below)
+#   MAE_EDITION      core (default) | cluster — normally set by install-cluster.sh
 
 set -eu
 
-BASE="${MAE_BASE:-https://get.mae-cli.com/dl}"
-REPO="mae-cli/mae-core" # pins the cosign signing identity
 BIN="mae"
+EDITION="${MAE_EDITION:-core}"
 
 say() { printf '%s\n' "$*"; }
 err() { printf 'error: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || err "missing required tool: $1"; }
+
+# Per-edition download base + cosign signing-identity pin (each edition's
+# release is signed by its own repo).
+case "$EDITION" in
+  core)    REPO="mae-cli/mae-core";    BASE="${MAE_BASE:-https://get.mae-cli.com/dl}" ;;
+  cluster) REPO="mae-cli/mae-cluster"; BASE="${MAE_BASE:-https://get.mae-cli.com/cluster}" ;;
+  *) err "unknown MAE_EDITION '$EDITION' (want: core | cluster)" ;;
+esac
 
 detect_os() {
   case "$(uname -s)" in
@@ -67,7 +76,7 @@ main() {
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
 
-  say "==> mae v$version ($os/$arch)"
+  say "==> mae v$version ($EDITION edition, $os/$arch)"
   say "    download: $BASE/$archive"
 
   curl -fsSL "$BASE/$archive" -o "$tmp/$archive" || err "download failed: $BASE/$archive"
