@@ -132,7 +132,7 @@ main() {
   else
     say "      [missing] ollama - required: mae-core routes all model calls through a"
     say "                local ollama server. Install: https://ollama.com/download"
-    say "                then pull a model, e.g.: ollama pull llama3.2"
+    say "                then pull a model, e.g.: ollama pull qwen3.5:4b"
   fi
   if command -v podman >/dev/null 2>&1; then
     say "      [ok]      podman"
