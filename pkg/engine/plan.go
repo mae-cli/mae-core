@@ -22,7 +22,7 @@ var plannerRequirements = task.StepRequirements{
 	NeedsTools: false,
 	NeedsGPU:   false,
 	// The plan drives every later step, so use the strongest model that
-	// fits — not the lightest. Thinking still follows planner_think/auto.
+	// fits — not the lightest. Thinking follows the chosen model's capability.
 	PreferCapable: true,
 	PreferLight:   false,
 	// Category and NeedsThinking are left unset: thinking is used if the chosen
@@ -47,9 +47,8 @@ func (e *Engine) plan(ctx context.Context, parentID, goal string, fwd func(r *ta
 		e.failPhase(parentID, phaseSpec{Name: "plan#1", Input: goal}, err)
 		return nil, err
 	}
-	think := resolvePlannerThink(e.cfg.PlannerThink, p.Node, p.ModelName)
-	budget := e.cfg.ThinkBudget
-	log.Printf("planner: model=%s node=%s think=%v think_budget=%d", p.ModelName, p.Node.ID, think, budget)
+	think := supportsThinking(p.Node, p.ModelName)
+	log.Printf("planner: model=%s node=%s think=%v", p.ModelName, p.Node.ID, think)
 
 	lim := e.planLimits()
 	prevErr := ""
@@ -79,19 +78,10 @@ func (e *Engine) plan(ctx context.Context, parentID, goal string, fwd func(r *ta
 			ToolScope:   tools.ToolScopeNone,
 			Format:      plannerSchema(lim),
 			Think:       think,
-			ThinkBudget: budget,
 		}
 
 		raw, err := e.runOneShot(ctx, parentID, ph, &ts, fwd)
 		if err != nil {
-			// The chunk wire carries errors as strings, so match the sentinel
-			// text: on a thinking-budget overrun, retry once with think off.
-			if think && strings.Contains(err.Error(), agent.ErrThinkBudget.Error()) {
-				log.Printf("planner: attempt %d hit the thinking budget; retrying with think off", attempt)
-				think = false
-				prevErr = agent.ErrThinkBudget.Error()
-				continue
-			}
 			return nil, err
 		}
 		steps, perr := parsePlan(raw, lim)

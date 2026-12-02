@@ -6,12 +6,10 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/mae-cli/mae-core/pkg/agent"
-	"github.com/mae-cli/mae-core/pkg/config"
 	"github.com/mae-cli/mae-core/pkg/dispatch"
 	"github.com/mae-cli/mae-core/pkg/models"
 	"github.com/mae-cli/mae-core/pkg/node"
@@ -85,12 +83,6 @@ func NewEngine(
 	st *store.Store,
 	reg *task.TaskRegistry,
 ) *Engine {
-	// Reserve KV cache sized to the configured num_ctx in placement decisions
-	// (0 = built-in default at fit time).
-	ctxTokens := uint64(cfg.NumCtx)
-	classifierRequirements.ContextTokens = ctxTokens
-	plannerRequirements.ContextTokens = ctxTokens
-	titlerRequirements.ContextTokens = ctxTokens
 	e := &Engine{
 		runner:         r,
 		cfg:            cfg,
@@ -127,12 +119,10 @@ func (e *Engine) Run(ctx context.Context, t *task.Spec, stream task.TaskStream) 
 
 	// Placement
 	wr := task.RequirementsFor(class)
-	wr.ContextTokens = uint64(e.cfg.NumCtx)
 	p := e.nodes.PickWorkerForStep(wr)
 	if p.Reason != placement.PlacementOK && class.Category != task.DefaultClassification.Category {
 		log.Printf("task %s: no placement for %s (reason=%v), trying default", t.ID, class.Category, p.Reason)
 		wr = task.RequirementsFor(task.DefaultClassification)
-		wr.ContextTokens = uint64(e.cfg.NumCtx)
 		p = e.nodes.PickWorkerForStep(wr)
 	}
 	if p.Reason != placement.PlacementOK || p.Node == nil || p.Node.Snapshot == nil {
@@ -324,20 +314,6 @@ func supportsThinking(n *node.Node, model string) bool {
 	}
 	m := findModel(n.Snapshot, model)
 	return m != nil && m.SupportsThinking
-}
-
-// maps the planner_think policy to a concrete choice:
-// "on"/"off" force thinking, "auto" (the default) follows the chosen model's
-// thinking capability.
-func resolvePlannerThink(policy string, n *node.Node, model string) bool {
-	switch strings.ToLower(strings.TrimSpace(policy)) {
-	case config.PlannerThinkOn:
-		return true
-	case config.PlannerThinkOff:
-		return false
-	default:
-		return supportsThinking(n, model)
-	}
 }
 
 // Converts stored conversation messages (DB rows) into wire format

@@ -16,6 +16,10 @@ type load struct {
 
 const loadTimeout = 5 * time.Minute
 
+// keep_alive used when warming a model: long enough that an in-flight plan
+// is not evicted mid-task by the server's 5m default. Managed automatically.
+const warmKeepAlive = "30m"
+
 var (
 	warmMu     sync.Mutex // one resident model: warm-ups must not evict each other
 	inflightMu sync.Mutex
@@ -24,7 +28,7 @@ var (
 
 // Starts a warm-up for model, or joins one already running.
 // It uses its own context so one cancelled task doesn't fail the others.
-func joinLoad(c *ollama.Client, model string, keepAlive any) *load {
+func joinLoad(c *ollama.Client, model string) *load {
 	inflightMu.Lock()
 	defer inflightMu.Unlock()
 	if l, ok := inflight[model]; ok {
@@ -40,9 +44,7 @@ func joinLoad(c *ollama.Client, model string, keepAlive any) *load {
 		warmMu.Lock()
 		// Another warm-up may have loaded this model while we waited.
 		if ok, err := c.IsLoaded(ctx, model); err != nil || !ok {
-			// keepAlive comes from config (model_keep_alive); nil would mean
-			// the server default (5m), which can evict a model mid-plan.
-			_, l.err = c.Warm(ctx, model, nil, keepAlive)
+			_, l.err = c.Warm(ctx, model, nil, warmKeepAlive)
 		}
 		warmMu.Unlock()
 
@@ -56,7 +58,7 @@ func joinLoad(c *ollama.Client, model string, keepAlive any) *load {
 
 // Emits MODEL_LOAD_START/END around a cold load. Cached models emit nothing.
 func ensureLoaded(ctx context.Context, c *ollama.Client, model, taskID, nodeID string,
-	keepAlive any, send func(*Chunk) bool) error {
+	send func(*Chunk) bool) error {
 	if model == "" {
 		return nil
 	}
@@ -65,7 +67,7 @@ func ensureLoaded(ctx context.Context, c *ollama.Client, model, taskID, nodeID s
 		return nil
 	}
 
-	l := joinLoad(c, model, keepAlive)
+	l := joinLoad(c, model)
 
 	send(&Chunk{
 		Type:          ChunkModelLoadStart,

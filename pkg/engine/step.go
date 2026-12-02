@@ -18,7 +18,6 @@ func (e *Engine) runStep(ctx context.Context, st models.PlanStep, prompt, parent
 	name := fmt.Sprintf("step:%s#%d", st.ID, attempt)
 
 	req := stepRequirements(st)
-	req.ContextTokens = uint64(e.cfg.NumCtx)
 	p := e.nodes.PickWorkerForStep(req)
 	if p.Reason != placement.PlacementOK { // relax the role: any chat-capable model
 		req.TargetRole = agent.RoleChat

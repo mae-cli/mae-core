@@ -18,26 +18,6 @@ func TestFinalizeNodeConfigDefaults(t *testing.T) {
 	}
 }
 
-func TestFinalizeNodeConfigThinkPolicyInheritance(t *testing.T) {
-	base := config.Config{MaeDir: t.TempDir(), PlannerThink: config.PlannerThinkOn, ThinkBudget: 4096}
-
-	cfg, err := finalizeNodeConfig(NodeConfig{}, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.PlannerThink != config.PlannerThinkOn || cfg.ThinkBudget != 4096 {
-		t.Fatalf("unset fields should inherit from base: got %q/%d, want on/4096", cfg.PlannerThink, cfg.ThinkBudget)
-	}
-
-	cfg, err = finalizeNodeConfig(NodeConfig{PlannerThink: config.PlannerThinkOff, ThinkBudget: 128}, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.PlannerThink != config.PlannerThinkOff || cfg.ThinkBudget != 128 {
-		t.Fatalf("explicit node values must win: got %q/%d, want off/128", cfg.PlannerThink, cfg.ThinkBudget)
-	}
-}
-
 func TestFinalizeNodeConfigRejectsCwdAsAllowedRoot(t *testing.T) {
 	maeDir := t.TempDir()
 	base := config.Config{MaeDir: maeDir}
