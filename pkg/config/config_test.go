@@ -19,7 +19,7 @@ func setup(t *testing.T) string {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("MAE_HOME", mae)
-	for _, k := range []string{"MAE_AUTH_TOKEN", "NO_COLOR", "MAE_NO_COLOR", "MAE_PLANNER_THINK", "MAE_THINK_BUDGET_TOKENS", "MAE_MODEL_KEEP_ALIVE", "MAE_NUM_CTX"} {
+	for _, k := range []string{"MAE_AUTH_TOKEN", "NO_COLOR", "MAE_NO_COLOR"} {
 		t.Setenv(k, "")
 	}
 	return mae
@@ -70,116 +70,6 @@ func TestSyntaxErrorReportsLineColumn(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "line 4, column 4") {
 		t.Fatalf("error should pinpoint line 4, got: %v", err)
-	}
-}
-
-func TestPlannerThinkAndThinkBudget(t *testing.T) {
-	mae := setup(t)
-	writeCfg(t, mae, `{}`)
-	cfg, err := InitConfig()
-	if err != nil || cfg.PlannerThink != PlannerThinkAuto || cfg.ThinkBudget != 0 {
-		t.Fatalf("defaults: err=%v planner_think=%q budget=%d, want auto/0", err, cfg.PlannerThink, cfg.ThinkBudget)
-	}
-
-	writeCfg(t, mae, `{"planner_think": "ON", "think_budget_tokens": 2048}`)
-	cfg, err = InitConfig()
-	if err != nil || cfg.PlannerThink != PlannerThinkOn || cfg.ThinkBudget != 2048 {
-		t.Fatalf("file values: err=%v planner_think=%q budget=%d, want on/2048", err, cfg.PlannerThink, cfg.ThinkBudget)
-	}
-
-	t.Setenv("MAE_PLANNER_THINK", "off")
-	t.Setenv("MAE_THINK_BUDGET_TOKENS", "512")
-	cfg, err = InitConfig()
-	if err != nil || cfg.PlannerThink != PlannerThinkOff || cfg.ThinkBudget != 512 {
-		t.Fatalf("env should beat file: err=%v planner_think=%q budget=%d, want off/512", err, cfg.PlannerThink, cfg.ThinkBudget)
-	}
-
-	for _, bad := range []string{"yes", "true", "1"} {
-		writeCfg(t, mae, `{"planner_think": "`+bad+`"}`)
-		t.Setenv("MAE_PLANNER_THINK", "")
-		if _, err := InitConfig(); err == nil {
-			t.Errorf("file planner_think %q should be rejected", bad)
-		}
-		t.Setenv("MAE_PLANNER_THINK", bad)
-		writeCfg(t, mae, `{}`)
-		if _, err := InitConfig(); err == nil {
-			t.Errorf("env MAE_PLANNER_THINK=%q should be rejected", bad)
-		}
-	}
-	t.Setenv("MAE_PLANNER_THINK", "")
-	t.Setenv("MAE_THINK_BUDGET_TOKENS", "")
-
-	writeCfg(t, mae, `{"think_budget_tokens": -5}`)
-	if _, err := InitConfig(); err == nil {
-		t.Error("negative think_budget_tokens should be rejected")
-	}
-	writeCfg(t, mae, `{}`)
-	t.Setenv("MAE_THINK_BUDGET_TOKENS", "lots")
-	if _, err := InitConfig(); err == nil {
-		t.Error("non-numeric MAE_THINK_BUDGET_TOKENS should be rejected")
-	}
-}
-
-func TestModelKeepAlive(t *testing.T) {
-	mae := setup(t)
-	writeCfg(t, mae, `{}`)
-	cfg, err := InitConfig()
-	if err != nil || cfg.ModelKeepAlive != defaultModelKeepAlive {
-		t.Fatalf("default: err=%v keep_alive=%q, want %q", err, cfg.ModelKeepAlive, defaultModelKeepAlive)
-	}
-
-	writeCfg(t, mae, `{"model_keep_alive": "1h"}`)
-	cfg, err = InitConfig()
-	if err != nil || cfg.ModelKeepAlive != "1h" {
-		t.Fatalf("file value: err=%v keep_alive=%q", err, cfg.ModelKeepAlive)
-	}
-
-	t.Setenv("MAE_MODEL_KEEP_ALIVE", "-1")
-	cfg, err = InitConfig()
-	if err != nil || cfg.ModelKeepAlive != "-1" {
-		t.Fatalf("env should beat file: err=%v keep_alive=%q", err, cfg.ModelKeepAlive)
-	}
-
-	for _, bad := range []string{"soon", "30", "5m extra"} {
-		writeCfg(t, mae, `{"model_keep_alive": "`+bad+`"}`)
-		t.Setenv("MAE_MODEL_KEEP_ALIVE", "")
-		if _, err := InitConfig(); err == nil {
-			t.Errorf("model_keep_alive %q should be rejected", bad)
-		}
-	}
-}
-
-func TestNumCtx(t *testing.T) {
-	mae := setup(t)
-	writeCfg(t, mae, `{}`)
-	cfg, err := InitConfig()
-	if err != nil || cfg.NumCtx != 0 {
-		t.Fatalf("default: err=%v num_ctx=%d, want 0 (built-in default)", err, cfg.NumCtx)
-	}
-
-	writeCfg(t, mae, `{"num_ctx": 8192}`)
-	cfg, err = InitConfig()
-	if err != nil || cfg.NumCtx != 8192 {
-		t.Fatalf("file value: err=%v num_ctx=%d", err, cfg.NumCtx)
-	}
-
-	t.Setenv("MAE_NUM_CTX", "4096")
-	cfg, err = InitConfig()
-	if err != nil || cfg.NumCtx != 4096 {
-		t.Fatalf("env should beat file: err=%v num_ctx=%d", err, cfg.NumCtx)
-	}
-
-	for _, bad := range []string{"-5", "100"} {
-		writeCfg(t, mae, `{"num_ctx": `+bad+`}`)
-		t.Setenv("MAE_NUM_CTX", "")
-		if _, err := InitConfig(); err == nil {
-			t.Errorf("num_ctx %s should be rejected", bad)
-		}
-	}
-	writeCfg(t, mae, `{}`)
-	t.Setenv("MAE_NUM_CTX", "abc")
-	if _, err := InitConfig(); err == nil {
-		t.Error("non-numeric MAE_NUM_CTX should be rejected")
 	}
 }
 

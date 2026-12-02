@@ -124,7 +124,7 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 
 	send(&Chunk{NodeID: nodeID, Model: model, TaskID: t.ID})
 
-	if err := ensureLoaded(stream.Context(), ollamaClient, model, t.ID, nodeID, cfg.ModelKeepAlive, send); err != nil {
+	if err := ensureLoaded(stream.Context(), ollamaClient, model, t.ID, nodeID, send); err != nil {
 		if !sendFailed {
 			_ = stream.Send(&Chunk{Error: err.Error(), Done: true, Model: model, NodeID: nodeID, TaskID: t.ID})
 		}
