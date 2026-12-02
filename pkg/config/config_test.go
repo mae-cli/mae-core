@@ -19,7 +19,7 @@ func setup(t *testing.T) string {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("MAE_HOME", mae)
-	for _, k := range []string{"MAE_PORT", "API_PORT", "MAE_AUTH_TOKEN", "NO_COLOR", "MAE_NO_COLOR", "MAE_PLANNER_THINK", "MAE_THINK_BUDGET_TOKENS", "MAE_MODEL_KEEP_ALIVE", "MAE_NUM_CTX"} {
+	for _, k := range []string{"MAE_AUTH_TOKEN", "NO_COLOR", "MAE_NO_COLOR", "MAE_PLANNER_THINK", "MAE_THINK_BUDGET_TOKENS", "MAE_MODEL_KEEP_ALIVE", "MAE_NUM_CTX"} {
 		t.Setenv(k, "")
 	}
 	return mae
@@ -57,22 +57,6 @@ func TestMalformedAndUnknownKeysFail(t *testing.T) {
 				t.Fatal("expected an error")
 			}
 		})
-	}
-}
-
-func TestPortPrecedenceAndValidation(t *testing.T) {
-	mae := setup(t)
-	writeCfg(t, mae, `{"server": {"port": 9000}}`)
-	t.Setenv("MAE_PORT", "9100")
-	cfg, err := InitConfig()
-	if err != nil || cfg.Port != "9100" {
-		t.Fatalf("env should beat file: %v %+v", err, cfg.Port)
-	}
-	for _, bad := range []string{"abc", "0", "70000"} {
-		t.Setenv("MAE_PORT", bad)
-		if _, err := InitConfig(); err == nil {
-			t.Errorf("port %q should be rejected", bad)
-		}
 	}
 }
 

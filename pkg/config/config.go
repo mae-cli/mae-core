@@ -16,7 +16,6 @@ type Config struct {
 	ConfigPath  string
 	DBPath      string
 	SecretsPath string
-	Port        string
 
 	AllowedRoot  string
 	MCPServers   []MCPServerSpec
@@ -73,10 +72,6 @@ func InitConfig() (Config, error) {
 		log.Printf("Warning loading secrets: %v", err)
 	}
 
-	port, err := resolvePort(fileCfg.Server.Port)
-	if err != nil {
-		return Config{}, err
-	}
 	plannerThink, err := resolvePlannerThink(fileCfg.PlannerThink)
 	if err != nil {
 		return Config{}, err
@@ -99,7 +94,6 @@ func InitConfig() (Config, error) {
 		ConfigPath:     configPath,
 		DBPath:         dbPath,
 		SecretsPath:    secretsPath,
-		Port:           port,
 		AllowedRoot:    resolveAllowedRoot(maeDir, fileCfg.AllowedRoot),
 		MCPServers:     fileCfg.MCPServers,
 		NoColor:        resolveNoColor(fileCfg.NoColor),
@@ -108,26 +102,6 @@ func InitConfig() (Config, error) {
 		ModelKeepAlive: keepAlive,
 		NumCtx:         numCtx,
 	}, nil
-}
-
-// Precedence: MAE_PORT env -> API_PORT env -> config.json server.port.
-// The result is a string port, validated to 1-65535; empty means "unset".
-func resolvePort(filePort int) (string, error) {
-	port := os.Getenv("MAE_PORT")
-	if port == "" {
-		port = os.Getenv("API_PORT")
-	}
-	if port == "" && filePort != 0 {
-		port = strconv.Itoa(filePort)
-	}
-	if port == "" {
-		return "", nil
-	}
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n > 65535 {
-		return "", fmt.Errorf("invalid port %q: must be a number between 1 and 65535", port)
-	}
-	return port, nil
 }
 
 // Ensures the mae root and its standard subdirectories exist with 0700,

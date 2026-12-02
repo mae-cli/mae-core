@@ -20,7 +20,6 @@ var errUnsafePerms = errors.New("unsafe file permissions")
 // unknown keys, trailing data and future versions are all errors.
 type fileConfig struct {
 	Version     int             `json:"version,omitempty"`
-	Server      serverConfig    `json:"server"`
 	AllowedRoot string          `json:"allowed_root,omitempty"`
 	NoColor     bool            `json:"no_color,omitempty"`
 	MCPServers  []MCPServerSpec `json:"mcp_servers,omitempty"`
@@ -33,10 +32,6 @@ type fileConfig struct {
 	ModelKeepAlive string `json:"model_keep_alive,omitempty"`
 	// NumCtx overrides the context window (num_ctx) sent to Ollama; 0 = built-in default.
 	NumCtx int `json:"num_ctx,omitempty"`
-}
-
-type serverConfig struct {
-	Port int `json:"port,omitempty"`
 }
 
 // Fails closed if an existing file has any of the forbidden
