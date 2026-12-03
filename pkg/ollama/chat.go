@@ -76,6 +76,12 @@ type chatResponse struct {
 // Client Methods
 // -----------------------------------------------------------------------------
 
+// Options returns per-request chat options with the client's default context
+// window and the given temperature (nil = model default).
+func (c *Client) Options(temperature *float64) *chatOptions {
+	return &chatOptions{NumCtx: c.numCtxOrDefault(), Temperature: temperature}
+}
+
 func (c *Client) Chat(ctx context.Context, modelName string, messages []ChatMessage, tools []tools.ToolSpec, opts *chatOptions) (ChatMessage, error) {
 	return c.ChatThink(ctx, modelName, messages, tools, opts, false)
 }

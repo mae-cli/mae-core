@@ -86,6 +86,12 @@ func RequirementsFor(c ClassificationResult) StepRequirements {
 		req.NeedsThinking = true
 		req.PreferCapable = true
 		req.PreferLight = false
+
+	case categorySysadmin:
+		// sysadmin inspects the system with tools; tool calling needs a
+		// capable model, not the lightest warm one
+		req.PreferCapable = true
+		req.PreferLight = false
 	}
 
 	return req

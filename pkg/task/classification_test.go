@@ -112,4 +112,9 @@ func TestRequirementsFor(t *testing.T) {
 	if !reasoning.PreferCapable || reasoning.PreferLight {
 		t.Fatalf("reasoning should prefer the capable model, not light: %+v", reasoning)
 	}
+
+	sysadmin := RequirementsFor(ClassificationResult{Category: categorySysadmin})
+	if !sysadmin.PreferCapable || sysadmin.PreferLight {
+		t.Fatalf("sysadmin runs tools, so it should prefer the capable model: %+v", sysadmin)
+	}
 }
