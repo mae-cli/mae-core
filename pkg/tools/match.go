@@ -8,6 +8,22 @@ import (
 
 var serverFiller = map[string]bool{"mcp": true, "server": true}
 
+// Generic read-action verbs: on score ties, tools named search/list/query/
+// fetch/read rank above meta or mutation tools, so a server-wide listing
+// surfaces the tools you'd actually use to inspect data first.
+var readVerbs = map[string]bool{
+	"search": true, "list": true, "query": true, "fetch": true, "read": true, "find": true,
+}
+
+func isReadTool(nameTokens map[string]bool) bool {
+	for w := range nameTokens {
+		if readVerbs[w] {
+			return true
+		}
+	}
+	return false
+}
+
 func tokens(s string) []string {
 	f := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
@@ -65,9 +81,10 @@ func rank(query string, ts []Tool) []Tool {
 	}
 
 	type scored struct {
-		t Tool
-		s float64
-		d bool // destructive: sorts last on score ties
+		t  Tool
+		s  float64
+		d  bool // destructive: sorts last on score ties
+		rv bool // read-verb name: sorts above meta/mutation tools on ties
 	}
 	var hits []scored
 	for _, e := range es {
@@ -92,16 +109,20 @@ func rank(query string, ts []Tool) []Tool {
 		// A server hit is a strong signal alone; otherwise require two
 		// distinct name matches so a lone "create" can't pull anything in.
 		if serverHit || distinct >= 2 {
-			hits = append(hits, scored{e.t, score, e.t.Destructive()})
+			hits = append(hits, scored{e.t, score, e.t.Destructive(), isReadTool(e.name)})
 		}
 	}
-	// Score first; on ties, read-only tools outrank destructive ones so
-	// discovery never leads with create/delete-style tools.
+	// Score first; on ties, read-only tools outrank destructive ones, and
+	// read-verb tools outrank meta ones, so discovery never leads with
+	// create/delete-style tools.
 	sort.SliceStable(hits, func(i, j int) bool {
 		if hits[i].s != hits[j].s {
 			return hits[i].s > hits[j].s
 		}
-		return !hits[i].d && hits[j].d
+		if hits[i].d != hits[j].d {
+			return !hits[i].d
+		}
+		return hits[i].rv && !hits[j].rv
 	})
 
 	out := make([]Tool, len(hits))
