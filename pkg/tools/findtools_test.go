@@ -125,3 +125,22 @@ func TestRankNameMatchesBreakServerTies(t *testing.T) {
 		t.Fatalf("top = %v, want notion__query_database first", res)
 	}
 }
+
+// Verbose MCP descriptions must be clipped so one tool can't flood the result.
+func TestFindToolsClipsDescription(t *testing.T) {
+	long := strings.Repeat("word ", 100)
+	reg := NewRegistry(fakeTool{"srv__tool", long})
+	sess := reg.NewSession()
+	ctx := WithSession(context.Background(), sess)
+
+	out, err := NewFindToolsTool().Execute(ctx, json.RawMessage(`{"query":"tool","server":"srv"}`))
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if strings.Contains(out, strings.Repeat("word ", 100)) {
+		t.Fatalf("description not clipped:\n%.200s", out)
+	}
+	if !strings.Contains(out, "…") {
+		t.Fatalf("expected truncation marker:\n%.200s", out)
+	}
+}

@@ -109,7 +109,7 @@ func runTurn(ctx context.Context, svc *chat.Service, convID, prompt string, ap a
 					if opts.verbose {
 						limit = 400
 					}
-					logger.PrintErr("loading %s failed: %s", c.Model, oneLine(reason, limit))
+					logger.PrintErr("%s failed: %s", c.Skill, oneLine(reason, limit))
 				} else {
 					logger.PrintStderrOK("%s done%s", c.Skill, tookSuffix(took))
 				}

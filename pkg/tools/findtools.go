@@ -10,9 +10,12 @@ import (
 
 const findToolsLimit = 8
 
-// Per-tool schema budget in the find_tools result, so a large input schema
-// can't push the useful entries out of the (already capped) tool output.
-const findToolsSchemaChars = 300
+// Per-tool budgets in the find_tools result, so a verbose description or a
+// large input schema can't push the useful entries out of the capped output.
+const (
+	findToolsSchemaChars = 300
+	findToolsDescChars   = 150
+)
 
 type findToolsArgs struct {
 	Query  string `json:"query"`
@@ -90,7 +93,7 @@ func (t *findToolsTool) Execute(ctx context.Context, rawArgs json.RawMessage) (s
 	}
 	sb.WriteString("Enabled. Call the best match NOW on your next turn:\n")
 	for _, t := range found {
-		fmt.Fprintf(&sb, "- %s: %s\n  input: %s\n", t.Name(), t.Description(), compactSchema(t.Schema()))
+		fmt.Fprintf(&sb, "- %s: %s\n  input: %s\n", t.Name(), clipLine(t.Description(), findToolsDescChars), compactSchema(t.Schema()))
 	}
 	if total > len(found) {
 		fmt.Fprintf(&sb, "Showing %d of %d matches%s — add a keyword (e.g. \"query\", \"database\", \"page\") to narrow.\n",
@@ -119,6 +122,16 @@ func serverFromQuery(query string, names []string) string {
 		}
 	}
 	return ""
+}
+
+// clipLine collapses a description to one line and truncates it, so verbose
+// MCP tool docs can't flood the find_tools result.
+func clipLine(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > max {
+		s = s[:max] + "…"
+	}
+	return s
 }
 
 // compactSchema renders a tool's input schema on one line, truncated, so the
