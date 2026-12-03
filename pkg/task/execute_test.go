@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/mae-cli/mae-core/pkg/node"
+	"github.com/mae-cli/mae-core/pkg/tools"
 )
 
 func TestWorkspaceRoot(t *testing.T) {
@@ -35,5 +36,31 @@ func TestWorkspaceRoot(t *testing.T) {
 	got, err = workspaceRoot(cfg, &Spec{ID: "t1"})
 	if err != nil || got != "/root/ws/scratch" {
 		t.Fatalf("empty keys: %q err=%v, want /root/ws/scratch", got, err)
+	}
+}
+func TestNeedsWorkspace(t *testing.T) {
+	// plain chat turn: read-only tools + find_tools -> no workspace
+	if needsWorkspace(append([]string{}, tools.NameGetTime, tools.NameListDir, tools.NameReadFile, tools.NameGrepSearch, tools.NameFindTools)) {
+		t.Fatal("read-only chat tools must not create a workspace")
+	}
+	// MCP-only scope runs server-side -> no workspace
+	if needsWorkspace([]string{"notion__search", "find_tools"}) {
+		t.Fatal("MCP tool patterns must not create a workspace")
+	}
+	// anything writable/executable or "*" -> workspace
+	for _, active := range [][]string{
+		{"*"},
+		{tools.NameWriteFile},
+		{tools.NameRunCode},
+		{tools.NameShellExec},
+		{tools.NameGitCommit},
+		{tools.NameReadFile, tools.NameCreateDir},
+	} {
+		if !needsWorkspace(active) {
+			t.Fatalf("active=%v should need a workspace", active)
+		}
+	}
+	if needsWorkspace(nil) {
+		t.Fatal("no tools -> no workspace")
 	}
 }

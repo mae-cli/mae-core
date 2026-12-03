@@ -88,10 +88,11 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 		activeTools = nil
 	}
 
-	// Only tasks that can touch the filesystem get a workspace. Classify, plan
-	// and chat turns create nothing on disk.
+	// Only tasks whose tools can write or execute get a workspace. Read-only
+	// chat turns (safe tools + find_tools) and MCP-only scopes create nothing
+	// on disk.
 	toolCfg := cfg
-	if len(activeTools) > 0 {
+	if needsWorkspace(activeTools) {
 		root, err := workspaceRoot(cfg, t)
 		if err != nil {
 			return err
@@ -200,6 +201,26 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 	}
 
 	return stream.Send(&Chunk{Type: ChunkAnswer, Content: result, Done: true, Model: model, NodeID: nodeID, TaskID: t.ID})
+}
+
+// needsWorkspace reports whether any active tool can write to or execute in
+// the workspace. "*" needs one; MCP server patterns run server-side and do
+// not; read-only built-ins and find_tools do not.
+func needsWorkspace(active []string) bool {
+	for _, t := range active {
+		if t == "*" {
+			return true
+		}
+		if strings.Contains(t, "__") {
+			continue
+		}
+		switch t {
+		case tools.NameGetTime, tools.NameListDir, tools.NameReadFile, tools.NameGrepSearch, tools.NameFindTools:
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // returns the workspace for a task: Spec.Workdir if set,
