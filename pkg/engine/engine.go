@@ -192,14 +192,34 @@ func (e *Engine) Run(ctx context.Context, t *task.Spec, stream task.TaskStream) 
 
 	// Dispatch: local and remote both go through consume, so the registry
 	// sees phases, thinking, model loads and output for either.
-	ph := phaseSpec{Name: "chat", Input: t.Goal, Node: worker, Model: t.Model}
-	rs, cancel, err := e.open(ctx, worker, t)
-	defer cancel()
-	if err != nil {
-		e.failPhase(t.ID, ph, err)
-		return stream.Send(&task.Chunk{Error: err.Error(), Done: true, NodeID: worker.ID, TaskID: t.ID})
+	run := func(w *node.Node, model string) (string, error) {
+		t.Model = model
+		ph := phaseSpec{Name: "chat", Input: t.Goal, Node: w, Model: model}
+		rs, cancel, err := e.open(ctx, w, t)
+		if err != nil {
+			cancel()
+			e.failPhase(t.ID, ph, err)
+			return "", err
+		}
+		defer cancel()
+		return e.consume(t.ID, ph, rs, e.forwarder(t.ID, stream))
 	}
-	answer, err := e.consume(t.ID, ph, rs, e.forwarder(t.ID, stream))
+
+	answer, err := run(worker, t.Model)
+	if errors.Is(err, task.ErrModelLoad) {
+		// The chosen model won't load (e.g. segfaults): retry once with a
+		// lighter model instead of failing the task outright.
+		relaxed := wr
+		relaxed.PreferCapable, relaxed.PreferLight = false, true
+		if p2 := e.nodes.PickWorkerForStep(relaxed); p2.Reason == placement.PlacementOK &&
+			p2.Node != nil && p2.Node.Snapshot != nil && p2.ModelName != t.Model {
+			log.Printf("task %s: model %s failed to load, falling back to %s", t.ID, t.Model, p2.ModelName)
+			_ = stream.Send(&task.Chunk{Type: task.ChunkStatus, TaskID: t.ID, NodeID: p2.Node.ID,
+				Content: fmt.Sprintf("model %s failed to load, falling back to %s", t.Model, p2.ModelName)})
+			worker = p2.Node
+			answer, err = run(worker, p2.ModelName)
+		}
+	}
 	if err != nil {
 		return stream.Send(&task.Chunk{Error: err.Error(), Done: true, NodeID: worker.ID, TaskID: t.ID})
 	}
@@ -289,10 +309,11 @@ func (e *Engine) ResolveApproval(ctx context.Context, taskID string, req agent.A
 	return approver.Approve(ctx, req)
 }
 
-// Tool discovery via find_tools is where small models fail, so any run that
-// can reach MCP servers prefers the largest fitting model.
+// Tool discovery via find_tools is where small models fail, so tool-heavy
+// categories (not plain chat) prefer the largest fitting model when MCP
+// servers are reachable.
 func preferCapableForMCP(wr task.StepRequirements, servers []string) task.StepRequirements {
-	if wr.NeedsTools && len(servers) > 0 {
+	if wr.NeedsTools && len(servers) > 0 && wr.Category != agent.CategoryChat {
 		wr.PreferCapable = true
 		wr.PreferLight = false
 	}

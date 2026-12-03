@@ -2,11 +2,17 @@ package task
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 
 	"github.com/mae-cli/mae-core/pkg/ollama"
 )
+
+// ErrModelLoad wraps any failure to load/warm a model, so the engine can
+// detect it and fall back to a lighter model instead of failing the task.
+var ErrModelLoad = errors.New("model load failed")
 
 type load struct {
 	startedAt time.Time
@@ -93,5 +99,8 @@ func ensureLoaded(ctx context.Context, c *ollama.Client, model, taskID, nodeID s
 		end.LoadError = l.err.Error()
 	}
 	send(end)
-	return l.err
+	if l.err != nil {
+		return fmt.Errorf("%w: %w", ErrModelLoad, l.err)
+	}
+	return nil
 }
