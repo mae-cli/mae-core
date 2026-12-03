@@ -59,6 +59,7 @@ func (e *Engine) plan(ctx context.Context, parentID, goal string, fwd func(r *ta
 		if servers := e.mcpServerNames(); len(servers) > 0 {
 			hint = "\n\nExternal tool servers (" + strings.Join(servers, ", ") +
 				") are reachable from any step that includes find_tools. " +
+				"Pass the server name as find_tools' \"server\" argument to search within one server. " +
 				"Prefer built-in tools; add find_tools only when no built-in fits."
 		}
 

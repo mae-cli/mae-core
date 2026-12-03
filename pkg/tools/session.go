@@ -55,9 +55,10 @@ func (s *Session) Enable(names ...string) {
 	}
 }
 
-// enables and returns the top matches (capped so a vague query can't flood context).
-func (s *Session) Search(query string, limit int) []Tool {
-	m := s.reg.Match(query)
+// enables and returns the top matches (capped so a vague query can't flood
+// context). server optionally restricts the search to one MCP server.
+func (s *Session) Search(query, server string, limit int) []Tool {
+	m := s.reg.Match(query, server)
 	if limit > 0 && len(m) > limit {
 		m = m[:limit]
 	} else if limit == 0 {

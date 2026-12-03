@@ -67,10 +67,19 @@ func (r *Registry) Names() []string {
 // Ranks tools against a free-text query. Only MCP tools (server__name)
 // are searchable: built-ins are granted per role, and find_tools must not be
 // a way around that (e.g. a chat run unlocking shell_exec).
-func (r *Registry) Match(query string) []Tool {
+// When server is non-empty, only that server's tools (server__*) are ranked,
+// so one server's tools can't crowd out another's.
+func (r *Registry) Match(query, server string) []Tool {
+	prefix := ""
+	if s := strings.TrimSpace(server); s != "" {
+		prefix = s + mcpSep
+	}
 	var pool []Tool
 	for _, t := range r.All() {
-		if t.Name() == NameFindTools || !strings.Contains(t.Name(), "__") {
+		if t.Name() == NameFindTools || !isMCP(t.Name()) {
+			continue
+		}
+		if prefix != "" && !strings.HasPrefix(t.Name(), prefix) {
 			continue
 		}
 		pool = append(pool, t)
