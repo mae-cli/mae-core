@@ -109,7 +109,8 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 		a.SetExtraSystem("Prefer built-in tools. External servers (" +
 			strings.Join(t.MCPServers, ", ") + ") are reachable via find_tools; search them only when no built-in fits. " +
 			"When find_tools enables tools, call the best match immediately — do not search again or reply without calling. " +
-			"To list or filter items in an external data source, find_tools with keywords like \"query\" or \"search\" finds the right tool — do not page through results one by one.")
+			"To list or filter items in an external data source, find_tools with keywords like \"query\" or \"search\" finds the right tool — do not page through results one by one. " +
+			"When the user asks for a subset of data (one status, label, date, keyword), pass a filter to the query tool — do not fetch all rows and summarize.")
 	}
 	a.SetThink(t.Think)
 	a.SetThinkBudget(t.ThinkBudget)
