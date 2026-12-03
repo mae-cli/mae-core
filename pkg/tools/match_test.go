@@ -159,3 +159,27 @@ func TestRankPrefersReadOnlyOnTies(t *testing.T) {
 		t.Fatalf("top = %q, want read-only srv__query_database first, got %v", res[0].Name(), res)
 	}
 }
+
+// On full ties (server-only query), read-verb tools (search/list/query/...)
+// must outrank meta tools, so a server-wide listing surfaces useful tools.
+func TestRankReadVerbsFirstOnFullTies(t *testing.T) {
+	reg := NewRegistry(
+		fakeTool{"srv__download_attachment", "Download an attachment"},
+		fakeTool{"srv__get_self", "Get current user"},
+		fakeTool{"srv__search", "Search pages and databases"},
+		fakeTool{"srv__query_data_sources", "Query data source rows"},
+	)
+	res := reg.Match("srv", "srv")
+	if len(res) < 4 {
+		t.Fatalf("res = %v", res)
+	}
+	top := res[0].Name()
+	if top != "srv__query_data_sources" && top != "srv__search" {
+		t.Fatalf("top = %q, want a read-verb tool first, got %v", top, res)
+	}
+	for _, r := range res[:2] {
+		if !isReadTool(set(tokens(strings.SplitN(r.Name(), "__", 2)[1]), nil)) {
+			t.Fatalf("top-2 should be read-verb tools, got %v", res[:2])
+		}
+	}
+}
