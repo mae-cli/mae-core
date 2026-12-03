@@ -10,6 +10,11 @@ import (
 
 const findToolsLimit = 8
 
+// A query that names only a server (e.g. "notion") is a "list this server's
+// tools" intent, where every tool ties on score — allow a bigger list there,
+// since descriptions/schemas are clipped and the result stays compact.
+const findToolsServerListLimit = 20
+
 // Per-tool budgets in the find_tools result, so a verbose description or a
 // large input schema can't push the useful entries out of the capped output.
 const (
@@ -77,7 +82,11 @@ func (t *findToolsTool) Execute(ctx context.Context, rawArgs json.RawMessage) (s
 		}
 	}
 
-	found, total := sess.Search(args.Query, server, findToolsLimit)
+	limit := findToolsLimit
+	if autoScoped {
+		limit = findToolsServerListLimit
+	}
+	found, total := sess.Search(args.Query, server, limit)
 	if len(found) == 0 {
 		if server != "" {
 			return fmt.Sprintf("No matching tools on server %q. Servers available: %s. Try a broader keyword, or omit \"server\" to search all servers.",

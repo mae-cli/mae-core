@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -142,5 +143,28 @@ func TestFindToolsClipsDescription(t *testing.T) {
 	}
 	if !strings.Contains(out, "…") {
 		t.Fatalf("expected truncation marker:\n%.200s", out)
+	}
+}
+
+// A query that names only a server is a "list its tools" intent: it should
+// return more than the normal cap so search/list tools aren't cut off.
+func TestFindToolsServerOnlyQueryUsesLargerCap(t *testing.T) {
+	reg := NewRegistry()
+	for i := 0; i < 15; i++ {
+		reg.Register(fakeTool{fmt.Sprintf("srv__tool%02d", i), "tool"})
+	}
+	sess := reg.NewSession()
+	ctx := WithSession(context.Background(), sess)
+
+	out, err := NewFindToolsTool().Execute(ctx, json.RawMessage(`{"query":"srv"}`))
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	count := strings.Count(out, "\n- ")
+	if count < 10 {
+		t.Fatalf("server-only query returned %d tools, want > 8 (larger cap):\n%s", count, out)
+	}
+	if !strings.Contains(out, "Scoped to server") {
+		t.Fatalf("expected auto-scope notice:\n%s", out)
 	}
 }
