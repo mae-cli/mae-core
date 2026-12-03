@@ -119,6 +119,7 @@ func (e *Engine) Run(ctx context.Context, t *task.Spec, stream task.TaskStream) 
 
 	// Placement
 	wr := task.RequirementsFor(class)
+	wr = preferCapableForMCP(wr, e.mcpServerNames())
 	p := e.nodes.PickWorkerForStep(wr)
 	if p.Reason != placement.PlacementOK && class.Category != task.DefaultClassification.Category {
 		log.Printf("task %s: no placement for %s (reason=%v), trying default", t.ID, class.Category, p.Reason)
@@ -286,6 +287,16 @@ func (e *Engine) ResolveApproval(ctx context.Context, taskID string, req agent.A
 		return agent.Rejected, fmt.Errorf("no active session for task %s", taskID)
 	}
 	return approver.Approve(ctx, req)
+}
+
+// Tool discovery via find_tools is where small models fail, so any run that
+// can reach MCP servers prefers the largest fitting model.
+func preferCapableForMCP(wr task.StepRequirements, servers []string) task.StepRequirements {
+	if wr.NeedsTools && len(servers) > 0 {
+		wr.PreferCapable = true
+		wr.PreferLight = false
+	}
+	return wr
 }
 
 // Returns the distinct MCP server prefixes across all workers.
