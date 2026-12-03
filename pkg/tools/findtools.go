@@ -28,7 +28,7 @@ func (t *findToolsTool) Destructive() bool { return false }
 
 func (t *findToolsTool) Description() string {
 	return "Search available tools by keyword (e.g. 'directory', 'git', 'execute'). " +
-		"Pass \"server\" (the MCP server's name, e.g. \"github\") to search only that server's tools, so they don't get crowded out by other servers. " +
+		"If the query names an MCP server, the search is scoped to that server automatically; pass \"server\" to force it. " +
 		"Matching tools become callable on your next turn — call the best match immediately after."
 }
 
@@ -63,20 +63,51 @@ func (t *findToolsTool) Execute(ctx context.Context, rawArgs json.RawMessage) (s
 		return "", errors.New("find_tools: no session in context")
 	}
 
-	found := sess.Search(args.Query, args.Server, findToolsLimit)
-	if len(found) == 0 {
-		if args.Server != "" {
-			return fmt.Sprintf("No matching tools on server %q. Try a broader keyword, or omit \"server\" to search all servers.", args.Server), nil
+	// If the caller didn't name a server but the query does (e.g. "notion
+	// todo"), scope to that server automatically so its tools don't get
+	// crowded out by every other server.
+	server := strings.TrimSpace(args.Server)
+	autoScoped := false
+	if server == "" {
+		if s := serverFromQuery(args.Query, sess.reg.Names()); s != "" {
+			server, autoScoped = s, true
 		}
-		return "No matching tools found. Try a broader or different keyword.", nil
+	}
+
+	found := sess.Search(args.Query, server, findToolsLimit)
+	if len(found) == 0 {
+		if server != "" {
+			return fmt.Sprintf("No matching tools on server %q. Servers available: %s. Try a broader keyword, or omit \"server\" to search all servers.",
+				server, strings.Join(MCPServers(sess.reg.Names()), ", ")), nil
+		}
+		return fmt.Sprintf("No matching tools found. Servers available: %s. Try a broader or different keyword.",
+			strings.Join(MCPServers(sess.reg.Names()), ", ")), nil
 	}
 
 	var sb strings.Builder
+	if autoScoped {
+		fmt.Fprintf(&sb, "Scoped to server %q (named in the query). ", server)
+	}
 	sb.WriteString("Enabled. Call the best match NOW on your next turn:\n")
 	for _, t := range found {
 		fmt.Fprintf(&sb, "- %s: %s\n  input: %s\n", t.Name(), t.Description(), compactSchema(t.Schema()))
 	}
 	return sb.String(), nil
+}
+
+// serverFromQuery returns the connected server whose name appears as a word
+// in the query, or "" if none does.
+func serverFromQuery(query string, names []string) string {
+	servers := MCPServers(names)
+	for _, w := range strings.Fields(strings.ToLower(query)) {
+		w = strings.Trim(w, ".,;:!?\"'")
+		for _, s := range servers {
+			if w == s {
+				return s
+			}
+		}
+	}
+	return ""
 }
 
 // compactSchema renders a tool's input schema on one line, truncated, so the

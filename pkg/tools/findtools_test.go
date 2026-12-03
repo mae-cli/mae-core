@@ -40,6 +40,44 @@ func TestFindToolsResultIncludesSchemaAndEnables(t *testing.T) {
 	}
 }
 
+// A query that names a server scopes the search to it automatically, even
+// without the server argument — generic, works for any configured server.
+func TestFindToolsAutoScopesToNamedServer(t *testing.T) {
+	reg := NewRegistry(
+		fakeTool{"notion__query_sql", "Query a Notion data source with SQL"},
+		fakeTool{"calendar__list_events", "List calendar events"},
+	)
+	sess := reg.NewSession()
+	ctx := WithSession(context.Background(), sess)
+
+	out, err := NewFindToolsTool().Execute(ctx, json.RawMessage(`{"query":"notion database query"}`))
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !strings.Contains(out, `Scoped to server "notion"`) {
+		t.Fatalf("expected auto-scope notice:\n%s", out)
+	}
+	if strings.Contains(out, "calendar__list_events") {
+		t.Fatalf("auto-scoped result leaked another server's tool:\n%s", out)
+	}
+	if !sess.Allows("notion__query_sql") {
+		t.Fatal("matched tool should be enabled")
+	}
+}
+
+func TestServerFromQuery(t *testing.T) {
+	names := []string{"notion__a", "calendar__b", "read_file"}
+	if got := serverFromQuery("show my notion todo", names); got != "notion" {
+		t.Fatalf("got %q, want notion", got)
+	}
+	if got := serverFromQuery("Calendar events please", names); got != "calendar" {
+		t.Fatalf("case-insensitive: got %q, want calendar", got)
+	}
+	if got := serverFromQuery("list files", names); got != "" {
+		t.Fatalf("no server named: got %q, want empty", got)
+	}
+}
+
 func TestFindToolsNoMatchMentionsServer(t *testing.T) {
 	reg := NewRegistry(fakeTool{"notion__query_sql", "Query with SQL"})
 	sess := reg.NewSession()
