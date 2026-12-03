@@ -56,3 +56,14 @@ func TestPrepareMessages(t *testing.T) {
 		t.Fatalf("input history mutated: %+v", hist)
 	}
 }
+
+func TestRoleTemperatures(t *testing.T) {
+	coder := New(nil, "m", RoleCoder, nil, nil)
+	if coder.temp == nil || *coder.temp > 0.5 {
+		t.Fatalf("coder temperature = %v, want a low pointer", coder.temp)
+	}
+	chat := New(nil, "m", RoleChat, nil, nil)
+	if chat.temp != nil {
+		t.Fatalf("chat should keep the model default (nil), got %v", *chat.temp)
+	}
+}

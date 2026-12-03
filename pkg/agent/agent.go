@@ -68,10 +68,11 @@ type Agent struct {
 	think       bool
 	thinkBudget int // max streamed thinking tokens per LLM turn; 0 = unlimited
 	format      json.RawMessage
+	temp        *float64 // role-configured temperature; nil = model default
 }
 
 func New(ollamaClient *ollama.Client, modelName string, role string, toolRegistry *tools.Registry, approver Approver) *Agent {
-	return &Agent{
+	a := &Agent{
 		ollamaClient:   ollamaClient,
 		modelName:      modelName,
 		systemMsg:      ollama.ChatMessage{Role: "system", Content: BuildSystemPrompt(role)},
@@ -79,6 +80,10 @@ func New(ollamaClient *ollama.Client, modelName string, role string, toolRegistr
 		approver:       approver,
 		alwaysApproved: make(map[string]bool),
 	}
+	if cfg, ok := RoleConfigs[role]; ok {
+		a.temp = cfg.Temperature
+	}
+	return a
 }
 
 // Setters
@@ -244,7 +249,7 @@ func (a *Agent) streamTurn(ctx context.Context, sess *tools.Session, msgs []olla
 		},
 	}
 
-	msg, err := a.ollamaClient.ChatStream(llmCtx, a.modelName, msgs, specs, nil, a.think, a.format, h)
+	msg, err := a.ollamaClient.ChatStream(llmCtx, a.modelName, msgs, specs, a.ollamaClient.Options(a.temp), a.think, a.format, h)
 	if err != nil {
 		switch {
 		case budgetHit:

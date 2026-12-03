@@ -6,12 +6,18 @@ import (
 
 type RoleConfig struct {
 	DefaultToolScope tools.ToolScope
-	BuildPrompt      func() string
+	// Temperature overrides the model default for this role; nil = default.
+	// Lower for tool-calling/structured roles, default for conversational.
+	Temperature *float64
+	BuildPrompt func() string
 }
+
+func tempPtr(f float64) *float64 { return &f }
 
 var RoleConfigs = map[string]RoleConfig{
 	RoleClassifier: {
 		DefaultToolScope: tools.ToolScopeNone,
+		Temperature:      tempPtr(0), // deterministic JSON output
 		BuildPrompt: func() string {
 			return baseSystemHeader + `
 			You are the MAE Intent Classifier. Reply with one JSON object only, no other text:
@@ -37,6 +43,7 @@ var RoleConfigs = map[string]RoleConfig{
 
 	RolePlanner: {
 		DefaultToolScope: tools.ToolScopeNone,
+		Temperature:      tempPtr(0.2),
 		BuildPrompt: func() string {
 			return baseSystemHeader + `
 		You are the MAE Task Planner. Break the user's request into the smallest ordered set of steps that fulfils it.
@@ -62,6 +69,7 @@ var RoleConfigs = map[string]RoleConfig{
 
 	RoleCoder: {
 		DefaultToolScope: tools.ToolScopeScoped,
+		Temperature:      tempPtr(0.2), // precise tool calls, less invention
 		BuildPrompt: func() string {
 			return baseSystemHeader + `
     You are the MAE coding agent. You write code and run it in a sandbox.
@@ -96,6 +104,7 @@ var RoleConfigs = map[string]RoleConfig{
 
 	RoleJudge: {
 		DefaultToolScope: tools.ToolScopeNone,
+		Temperature:      tempPtr(0),
 		BuildPrompt: func() string {
 			return baseSystemHeader + `
 				You are the MAE Quality Judge. Evaluate step output against the original sub-task goal.
