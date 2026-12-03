@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main, beta]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS is covered too: the sandbox skips gVisor there (Linux-only) and
+        # runs podman directly, so the suite must stay green on both.
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # pkg/tools/runner.go embeds assets/gvisor.tar.zstd, which is
+      # gitignored (large artifact). Tests never extract it, so an empty
+      # placeholder is enough to compile.
+      - name: Placeholder gvisor asset for go:embed
+        run: mkdir -p pkg/tools/assets && touch pkg/tools/assets/gvisor.tar.zstd
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -count=1 ./...
