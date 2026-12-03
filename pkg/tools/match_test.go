@@ -13,7 +13,7 @@ func TestRegistryMatchRanksMCPOnly(t *testing.T) {
 		fakeTool{"read_file", "built-in read"},
 	)
 
-	res := reg.Match("read file")
+	res := reg.Match("read file", "")
 	if len(res) == 0 {
 		t.Fatal("expected matches for 'read file'")
 	}
@@ -27,21 +27,21 @@ func TestRegistryMatchRanksMCPOnly(t *testing.T) {
 	}
 
 	// server name alone is a strong signal
-	res = reg.Match("github search")
+	res = reg.Match("github search", "")
 	if len(res) == 0 || res[0].Name() != "github__search_issues" {
 		t.Fatalf("server hit failed: %v", res)
 	}
 
 	// exact-name substring fallback still works
-	res = reg.Match("fs__write_file")
+	res = reg.Match("fs__write_file", "")
 	if len(res) == 0 || res[0].Name() != "fs__write_file" {
 		t.Fatalf("fallback failed: %v", res)
 	}
 
-	if res := reg.Match("zzz nothing matches"); len(res) != 0 {
+	if res := reg.Match("zzz nothing matches", ""); len(res) != 0 {
 		t.Fatalf("no match expected, got %v", res)
 	}
-	if res := reg.Match(""); len(res) != 0 {
+	if res := reg.Match("", ""); len(res) != 0 {
 		t.Fatalf("empty query expected empty, got %v", res)
 	}
 }
@@ -57,7 +57,7 @@ func TestRegistryMatchCharacterization(t *testing.T) {
 	)
 
 	// "docker container" finds docker tools
-	res := reg.Match("docker container")
+	res := reg.Match("docker container", "")
 	if len(res) == 0 {
 		t.Fatal(`"docker container" found nothing`)
 	}
@@ -69,7 +69,7 @@ func TestRegistryMatchCharacterization(t *testing.T) {
 
 	// "create file" finds nothing: no single tool has both words in its
 	// name, no server hit, and it is not a substring of any tool name
-	if res := reg.Match("create file"); len(res) != 0 {
+	if res := reg.Match("create file", ""); len(res) != 0 {
 		t.Fatalf(`"create file" should find nothing, got %v`, res)
 	}
 }
@@ -91,6 +91,40 @@ func TestTokens(t *testing.T) {
 	}
 	if got := tokens("ab cd efg"); len(got) != 1 || got[0] != "efg" {
 		t.Fatalf("short tokens should be dropped: %v", got)
+	}
+}
+
+// Server-scoped search: a query that matches tools on several servers must
+// return only the requested server's tools when "server" is set.
+func TestRegistryMatchServerScoped(t *testing.T) {
+	reg := NewRegistry(
+		fakeTool{"notion__search_pages", "Search Notion pages and databases"},
+		fakeTool{"notion__create_page", "Create a Notion page"},
+		fakeTool{"calendar__list_events", "List calendar events for a page of results"},
+		fakeTool{"calendar__create_event", "Create a calendar event"},
+	)
+
+	res := reg.Match("pages", "notion")
+	if len(res) == 0 {
+		t.Fatal(`scoped "pages" on notion found nothing`)
+	}
+	for _, tool := range res {
+		if !strings.HasPrefix(tool.Name(), "notion__") {
+			t.Fatalf(`scoped search returned non-notion tool %q`, tool.Name())
+		}
+	}
+	if res[0].Name() != "notion__search_pages" {
+		t.Fatalf("top = %q, want notion__search_pages", res[0].Name())
+	}
+
+	// unknown server yields nothing, not the global ranking
+	if res := reg.Match("pages", "nope"); len(res) != 0 {
+		t.Fatalf("unknown server must return nothing, got %v", res)
+	}
+
+	// empty server keeps the global behavior
+	if res := reg.Match("pages", ""); len(res) == 0 {
+		t.Fatal("unscoped search should still match across servers")
 	}
 }
 

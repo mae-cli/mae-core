@@ -65,6 +65,38 @@ func TestRunToolCallsKillsThirdIdenticalCall(t *testing.T) {
 	}
 }
 
+// Every attempted call must emit exactly one StepToolCall before its
+// StepToolResult, including calls that fail before execution (e.g. unknown
+// tool), so the UI's "N of M tool calls failed" can never show M=0.
+func TestRunToolCallsEmitsCallEventForFailedCalls(t *testing.T) {
+	reg := tools.NewRegistry(stubTool{name: "read_file", result: "x"})
+	sess := reg.NewSession("read_file") // hallucinated tool stays unknown
+	a := New(nil, "m", RoleChat, reg, nil)
+
+	calls := []tools.ToolCall{call("read_file", `{"path":"a.txt"}`), call("ghost__tool", `{}`)}
+	var events []string
+	onStep := func(s Step) bool {
+		if s.Type == StepToolCall || s.Type == StepToolResult {
+			events = append(events, s.Type+":"+s.Skill)
+		}
+		return true
+	}
+	msgs, _, err := a.runToolCalls(context.Background(), sess, calls, newProgressTracker(maxStuckIterations), onStep)
+	if err != nil {
+		t.Fatalf("unknown tool must not abort the run: %v", err)
+	}
+	if len(msgs) != 2 {
+		t.Fatalf("msgs = %d, want 2 (one result per call)", len(msgs))
+	}
+	want := []string{"tool_call:read_file", "tool_result:read_file", "tool_call:ghost__tool", "tool_result:ghost__tool"}
+	if strings.Join(events, ",") != strings.Join(want, ",") {
+		t.Fatalf("events = %v, want %v", events, want)
+	}
+	if reason, failed := ParseToolError(msgs[1].Content); !failed || !strings.Contains(reason, "unknown tool") {
+		t.Fatalf("2nd result should be an unknown-tool error, got %q", msgs[1].Content)
+	}
+}
+
 func TestRunToolCallsDistinctCallsPass(t *testing.T) {
 	reg := tools.NewRegistry(stubTool{name: "read_file", result: "x"})
 	sess := reg.NewSession("read_file")
