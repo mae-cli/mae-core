@@ -10,6 +10,10 @@ import (
 
 const findToolsLimit = 8
 
+// Per-tool schema budget in the find_tools result, so a large input schema
+// can't push the useful entries out of the (already capped) tool output.
+const findToolsSchemaChars = 300
+
 type findToolsArgs struct {
 	Query  string `json:"query"`
 	Server string `json:"server,omitempty"`
@@ -24,8 +28,8 @@ func (t *findToolsTool) Destructive() bool { return false }
 
 func (t *findToolsTool) Description() string {
 	return "Search available tools by keyword (e.g. 'directory', 'git', 'execute'). " +
-		"Pass \"server\" (e.g. \"notion\") to search only that MCP server's tools, so its tools don't get crowded out by other servers. " +
-		"Matching tools become callable on your next turn."
+		"Pass \"server\" (the MCP server's name, e.g. \"github\") to search only that server's tools, so they don't get crowded out by other servers. " +
+		"Matching tools become callable on your next turn — call the best match immediately after."
 }
 
 func (t *findToolsTool) Schema() json.RawMessage {
@@ -38,7 +42,7 @@ func (t *findToolsTool) Schema() json.RawMessage {
     },
     "server": {
       "type": "string",
-      "description": "Optional MCP server name to restrict the search to (e.g. \"notion\")"
+      "description": "Optional MCP server name to restrict the search to (e.g. \"github\")"
     }
   },
   "required": ["query"]
@@ -68,9 +72,28 @@ func (t *findToolsTool) Execute(ctx context.Context, rawArgs json.RawMessage) (s
 	}
 
 	var sb strings.Builder
-	sb.WriteString("Enabled. These are callable on your next turn:\n")
+	sb.WriteString("Enabled. Call the best match NOW on your next turn:\n")
 	for _, t := range found {
-		fmt.Fprintf(&sb, "- %s: %s\n", t.Name(), t.Description())
+		fmt.Fprintf(&sb, "- %s: %s\n  input: %s\n", t.Name(), t.Description(), compactSchema(t.Schema()))
 	}
 	return sb.String(), nil
+}
+
+// compactSchema renders a tool's input schema on one line, truncated, so the
+// model sees the parameter names/types it needs to build a valid call.
+func compactSchema(schema json.RawMessage) string {
+	var v any
+	s := string(schema)
+	if err := json.Unmarshal(schema, &v); err != nil {
+		return s
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return s
+	}
+	s = string(b)
+	if len(s) > findToolsSchemaChars {
+		s = s[:findToolsSchemaChars] + "…"
+	}
+	return s
 }
