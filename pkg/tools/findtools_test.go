@@ -91,3 +91,37 @@ func TestFindToolsNoMatchMentionsServer(t *testing.T) {
 		t.Fatalf("no-match message should name the server:\n%s", out)
 	}
 }
+
+// When matches exceed the cap, the result must say so and prompt a narrower
+// query, so the model doesn't give up on the tools it can't see.
+func TestFindToolsReportsTruncation(t *testing.T) {
+	reg := NewRegistry()
+	for _, n := range []string{"a__t1", "a__t2", "a__t3", "a__t4", "a__t5", "a__t6", "a__t7", "a__t8", "a__t9", "a__t10"} {
+		reg.Register(fakeTool{n, "tool " + n})
+	}
+	sess := reg.NewSession()
+	ctx := WithSession(context.Background(), sess)
+
+	out, err := NewFindToolsTool().Execute(ctx, json.RawMessage(`{"query":"a","server":"a"}`))
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !strings.Contains(out, "of 10 matches") {
+		t.Fatalf("truncation notice missing:\n%s", out)
+	}
+}
+
+// Name matches must break server-hit ties: with query "notion database",
+// database tools outrank calendar tools even though every tool on the
+// server gets the server-hit score.
+func TestRankNameMatchesBreakServerTies(t *testing.T) {
+	reg := NewRegistry(
+		fakeTool{"notion__list_calendars", "List calendars"},
+		fakeTool{"notion__query_database", "Query a database with SQL"},
+		fakeTool{"notion__list_events", "List calendar events"},
+	)
+	res := reg.Match("notion database", "notion")
+	if len(res) == 0 || res[0].Name() != "notion__query_database" {
+		t.Fatalf("top = %v, want notion__query_database first", res)
+	}
+}

@@ -56,19 +56,21 @@ func (s *Session) Enable(names ...string) {
 }
 
 // enables and returns the top matches (capped so a vague query can't flood
-// context). server optionally restricts the search to one MCP server.
-func (s *Session) Search(query, server string, limit int) []Tool {
+// context) plus the total number of matches before capping. server optionally
+// restricts the search to one MCP server.
+func (s *Session) Search(query, server string, limit int) ([]Tool, int) {
 	m := s.reg.Match(query, server)
+	total := len(m)
 	if limit > 0 && len(m) > limit {
 		m = m[:limit]
 	} else if limit == 0 {
-		return nil
+		return nil, total
 	}
 	for _, t := range m {
 		// Dynamically unlock the relevant MCP tools on demand
 		s.Enable(t.Name())
 	}
-	return m
+	return m, total
 }
 
 func (s *Session) Allows(name string) bool {

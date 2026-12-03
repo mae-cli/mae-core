@@ -72,15 +72,19 @@ func rank(query string, ts []Tool) []Tool {
 	for _, e := range es {
 		score, distinct, serverHit := 0.0, 0, false
 		for _, w := range q {
-			switch {
-			case e.server[w]:
+			// Additive, not exclusive: a server hit qualifies the tool, and
+			// name/description matches still break ties so e.g. "github
+			// database" ranks the matching tools above the rest.
+			if e.server[w] {
 				score += 5
 				serverHit = true
 				distinct++
-			case e.name[w]:
+			}
+			if e.name[w] {
 				score += idf(w)
 				distinct++
-			case len(w) >= 4 && strings.Contains(e.desc, w):
+			}
+			if len(w) >= 4 && strings.Contains(e.desc, w) {
 				score += 0.3 * idf(w)
 			}
 		}

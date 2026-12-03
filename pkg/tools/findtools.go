@@ -63,7 +63,7 @@ func (t *findToolsTool) Execute(ctx context.Context, rawArgs json.RawMessage) (s
 		return "", errors.New("find_tools: no session in context")
 	}
 
-	// If the caller didn't name a server but the query does (e.g. "notion
+	// If the caller didn't name a server but the query does (e.g. "github
 	// todo"), scope to that server automatically so its tools don't get
 	// crowded out by every other server.
 	server := strings.TrimSpace(args.Server)
@@ -74,7 +74,7 @@ func (t *findToolsTool) Execute(ctx context.Context, rawArgs json.RawMessage) (s
 		}
 	}
 
-	found := sess.Search(args.Query, server, findToolsLimit)
+	found, total := sess.Search(args.Query, server, findToolsLimit)
 	if len(found) == 0 {
 		if server != "" {
 			return fmt.Sprintf("No matching tools on server %q. Servers available: %s. Try a broader keyword, or omit \"server\" to search all servers.",
@@ -92,7 +92,18 @@ func (t *findToolsTool) Execute(ctx context.Context, rawArgs json.RawMessage) (s
 	for _, t := range found {
 		fmt.Fprintf(&sb, "- %s: %s\n  input: %s\n", t.Name(), t.Description(), compactSchema(t.Schema()))
 	}
+	if total > len(found) {
+		fmt.Fprintf(&sb, "Showing %d of %d matches%s — add a keyword (e.g. \"query\", \"database\", \"page\") to narrow.\n",
+			len(found), total, scopeSuffix(server))
+	}
 	return sb.String(), nil
+}
+
+func scopeSuffix(server string) string {
+	if server == "" {
+		return ""
+	}
+	return fmt.Sprintf(" on server %q", server)
 }
 
 // serverFromQuery returns the connected server whose name appears as a word
