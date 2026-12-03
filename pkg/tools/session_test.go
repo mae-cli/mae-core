@@ -90,14 +90,14 @@ func TestSessionSearchUnlocksMCPOnly(t *testing.T) {
 	s := reg.NewSession("read_file")
 
 	// built-ins are not searchable: searching "read file" must not unlock more built-ins
-	res := s.Search("read file", "", 5)
+	res, _ := s.Search("read file", "", 5)
 	for _, tool := range res {
 		if tool.Name() == "write_file" {
 			t.Fatal("search must not unlock built-in write_file")
 		}
 	}
 
-	res = s.Search("read file", "", 5)
+	res, _ = s.Search("read file", "", 5)
 	if len(res) == 0 {
 		t.Fatal("expected fs__read_file to match")
 	}
@@ -108,10 +108,10 @@ func TestSessionSearchUnlocksMCPOnly(t *testing.T) {
 		t.Fatal("Search should enable the matched tools")
 	}
 
-	if got := s.Search("anything", "", 0); got != nil {
+	if got, _ := s.Search("anything", "", 0); got != nil {
 		t.Fatalf("limit 0 must return nil, got %v", got)
 	}
-	if got := s.Search("", "", 5); got != nil {
+	if got, _ := s.Search("", "", 5); got != nil {
 		t.Fatalf("empty query must return nil, got %v", got)
 	}
 }
@@ -123,7 +123,7 @@ func TestSessionSearchServerScoped(t *testing.T) {
 	)
 	s := reg.NewSession("read_file")
 
-	res := s.Search("pages", "notion", 8)
+	res, _ := s.Search("pages", "notion", 8)
 	if len(res) != 1 || res[0].Name() != "notion__search_pages" {
 		t.Fatalf("scoped search = %v, want only notion__search_pages", res)
 	}
@@ -138,7 +138,7 @@ func TestSessionSearchServerScoped(t *testing.T) {
 func TestSessionSearchCapsResults(t *testing.T) {
 	reg := newTestRegistry()
 	s := reg.NewSession()
-	res := s.Search("fs", "", 1)
+	res, _ := s.Search("fs", "", 1)
 	if len(res) != 1 {
 		t.Fatalf("limit 1 = %d results", len(res))
 	}
