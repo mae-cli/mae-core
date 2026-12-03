@@ -67,6 +67,7 @@ func rank(query string, ts []Tool) []Tool {
 	type scored struct {
 		t Tool
 		s float64
+		d bool // destructive: sorts last on score ties
 	}
 	var hits []scored
 	for _, e := range es {
@@ -91,10 +92,17 @@ func rank(query string, ts []Tool) []Tool {
 		// A server hit is a strong signal alone; otherwise require two
 		// distinct name matches so a lone "create" can't pull anything in.
 		if serverHit || distinct >= 2 {
-			hits = append(hits, scored{e.t, score})
+			hits = append(hits, scored{e.t, score, e.t.Destructive()})
 		}
 	}
-	sort.SliceStable(hits, func(i, j int) bool { return hits[i].s > hits[j].s })
+	// Score first; on ties, read-only tools outrank destructive ones so
+	// discovery never leads with create/delete-style tools.
+	sort.SliceStable(hits, func(i, j int) bool {
+		if hits[i].s != hits[j].s {
+			return hits[i].s > hits[j].s
+		}
+		return !hits[i].d && hits[j].d
+	})
 
 	out := make([]Tool, len(hits))
 	for i, h := range hits {
