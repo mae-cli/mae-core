@@ -42,7 +42,10 @@ import (
 //     per-run.
 //   - The run as a whole has no deadline; only cancellation (Ctrl-C) ends it.
 const (
-	maxToolResult   = 4000
+	// Tool-result cap. Default context is 16k tokens (~65k chars), so 16k
+	// chars (~4k tokens) per result is safe and keeps large MCP payloads
+	// visible instead of silently cut off.
+	maxToolResult   = 16000
 	toolCallTimeout = 2 * time.Minute
 )
 
@@ -443,7 +446,7 @@ func truncate(s string) string {
 	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
-	return s[:n] + fmt.Sprintf("\n…[truncated %d bytes]", len(s)-n)
+	return s[:n] + fmt.Sprintf("\n…[truncated %d bytes — narrow your query or filter to get a smaller, complete result]", len(s)-n)
 }
 
 func logOfferedTools(specs []tools.ToolSpec) {
