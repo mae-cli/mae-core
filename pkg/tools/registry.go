@@ -98,6 +98,9 @@ func (r *Registry) Match(query, server string) []Tool {
 			out = append(out, t)
 		}
 	}
+	// Same read-only-first rule as the scorer: the substring fallback is
+	// alphabetical, which would otherwise lead with create/delete tools.
+	sort.SliceStable(out, func(i, j int) bool { return !out[i].Destructive() && out[j].Destructive() })
 	return out
 }
 

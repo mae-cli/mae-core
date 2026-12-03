@@ -138,3 +138,24 @@ func TestRegistryUnregisterPrefix(t *testing.T) {
 		t.Fatal("gh__c must survive an fs__ unregister")
 	}
 }
+
+type destTool struct{ fakeTool }
+
+func (d destTool) Destructive() bool { return true }
+
+// On score ties, read-only tools must outrank destructive ones so a vague
+// query like "database" doesn't surface create/delete tools first.
+func TestRankPrefersReadOnlyOnTies(t *testing.T) {
+	reg := NewRegistry(
+		destTool{fakeTool{"srv__create_database", "Create a database"}},
+		destTool{fakeTool{"srv__delete_databases", "Delete databases"}},
+		fakeTool{"srv__query_database", "Query database rows"},
+	)
+	res := reg.Match("database", "srv")
+	if len(res) < 3 {
+		t.Fatalf("res = %v", res)
+	}
+	if res[0].Name() != "srv__query_database" {
+		t.Fatalf("top = %q, want read-only srv__query_database first, got %v", res[0].Name(), res)
+	}
+}
