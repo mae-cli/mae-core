@@ -67,3 +67,24 @@ func TestRoleTemperatures(t *testing.T) {
 		t.Fatalf("chat should keep the model default (nil), got %v", *chat.temp)
 	}
 }
+
+func TestFindToolsNudge(t *testing.T) {
+	msgs := []ollama.ChatMessage{
+		{Role: "tool", Name: "find_tools", Content: "Enabled. Call the best match NOW on your next turn:\n- srv__query: Query things\n  input: {}\n- srv__list: List things\n  input: {}\nShowing 2 of 9 matches on server \"srv\"\n"},
+	}
+	n := findToolsNudge(msgs)
+	if !strings.Contains(n, "srv__query") || !strings.Contains(n, "srv__list") || !strings.Contains(n, "MUST call") {
+		t.Fatalf("nudge = %q", n)
+	}
+
+	// last tool was not find_tools: no nudge
+	msgs = append(msgs, ollama.ChatMessage{Role: "tool", Name: "get_time", Content: "noon"})
+	if n := findToolsNudge(msgs); n != "" {
+		t.Fatalf("no nudge expected, got %q", n)
+	}
+
+	// find_tools found nothing: no nudge
+	if n := findToolsNudge([]ollama.ChatMessage{{Role: "tool", Name: "find_tools", Content: "No matching tools found."}}); n != "" {
+		t.Fatalf("no nudge on empty result, got %q", n)
+	}
+}

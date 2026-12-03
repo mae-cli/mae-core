@@ -163,6 +163,12 @@ func (a *Agent) Run(ctx context.Context, history []ollama.ChatMessage, goal stri
 			return "", msgs, err
 		}
 
+		// A successful find_tools must be followed by an actual call, not a
+		// text reply — inject a nudge so the run can't stall after discovery.
+		if nudge := findToolsNudge(toolMsgs); nudge != "" {
+			msgs = append(msgs, ollama.ChatMessage{Role: "user", Content: nudge})
+		}
+
 		if err := progress.endTurn(progressed); err != nil {
 			return "", msgs, err
 		}
@@ -172,6 +178,33 @@ func (a *Agent) Run(ctx context.Context, history []ollama.ChatMessage, goal stri
 // ─────────────────────────────────────────────────────────────────────────────
 // Run helpers
 // ─────────────────────────────────────────────────────────────────────────────
+
+// If the last tool result is a successful find_tools, returns a user-message
+// nudge forcing the model to call one of the enabled tools next turn.
+// Returns "" otherwise.
+func findToolsNudge(toolMsgs []ollama.ChatMessage) string {
+	for i := len(toolMsgs) - 1; i >= 0; i-- {
+		m := toolMsgs[i]
+		if m.Role != "tool" {
+			continue
+		}
+		if m.Name != tools.NameFindTools || !strings.Contains(m.Content, "Enabled.") {
+			return ""
+		}
+		var names []string
+		for _, line := range strings.Split(m.Content, "\n") {
+			if strings.HasPrefix(line, "- ") {
+				names = append(names, strings.SplitN(strings.TrimPrefix(line, "- "), ":", 2)[0])
+			}
+		}
+		if len(names) == 0 {
+			return ""
+		}
+		return "find_tools enabled these tools: " + strings.Join(names, ", ") +
+			". You MUST call the most relevant one NOW with valid arguments per its input schema. Do not reply with text only."
+	}
+	return ""
+}
 
 // reports whether the conversation already contains a tool result.
 func hasToolResult(msgs []ollama.ChatMessage) bool {
