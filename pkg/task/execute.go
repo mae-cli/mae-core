@@ -105,8 +105,9 @@ func Execute(t *Spec, stream TaskStream, cfg node.NodeConfig, nodeID string,
 	a := agent.New(ollamaClient, model, role, node.DefaultTools(toolCfg, mcpTools...), approver)
 	if len(t.MCPServers) > 0 &&
 		(slices.Contains(activeTools, tools.NameFindTools) || slices.Contains(activeTools, "*")) {
-		a.SetExtraSystem("Prefer built-in tools. External servers are reachable via find_tools (" +
-			strings.Join(t.MCPServers, ", ") + "); search them only when no built-in fits.")
+		a.SetExtraSystem("Prefer built-in tools. External servers (" +
+			strings.Join(t.MCPServers, ", ") + ") are reachable via find_tools; search them only when no built-in fits. " +
+			"When find_tools enables tools, call the best match immediately — do not search again or reply without calling.")
 	}
 	a.SetThink(t.Think)
 	a.SetThinkBudget(t.ThinkBudget)
