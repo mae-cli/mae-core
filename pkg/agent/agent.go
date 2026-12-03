@@ -284,11 +284,15 @@ func (a *Agent) runToolCalls(ctx context.Context, sess *tools.Session, calls []t
 			return out, progressed, oerr
 		}
 
+		// Announce every attempted call exactly once, before any gating, so a
+		// call that fails early (unknown tool, approval error) still has a
+		// matching call event and the caller's call/result counts stay paired.
+		if !onStep(Step{Type: StepToolCall, Skill: name, Content: string(call.Function.Arguments)}) {
+			return out, progressed, errStreamClosed
+		}
+
 		var result string
 		if n == 2 {
-			if !onStep(Step{Type: StepToolCall, Skill: name, Content: string(call.Function.Arguments)}) {
-				return out, progressed, errStreamClosed
-			}
 			result = FormatToolError(fmt.Sprintf("you already called %s with exactly these arguments (call #2); do not repeat it — change your approach or report the failure plainly", name))
 		} else {
 			var err error
@@ -331,11 +335,6 @@ func (a *Agent) executeTool(ctx context.Context, sess *tools.Session, call tools
 		if err := a.requireApproval(ctx, toolName, toolArgs, true); err != nil {
 			return "", err
 		}
-	}
-
-	// Announce that the tool is running (fires onStep AFTER approval is secured)
-	if !onStep(Step{Type: StepToolCall, Skill: toolName, Content: string(toolArgs)}) {
-		return "", errStreamClosed
 	}
 
 	// Execute with timeout
